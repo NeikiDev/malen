@@ -41,8 +41,24 @@ export const ERASER_FACTOR = 5
 
 const STORAGE_KEY = 'malen-theme'
 
+function readStoredTheme(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeTheme(theme: Theme) {
+  try {
+    localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    return
+  }
+}
+
 export function initialTheme(): Theme {
-  const stored = localStorage.getItem(STORAGE_KEY)
+  const stored = readStoredTheme()
   if (stored === 'light' || stored === 'dark') return stored
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
@@ -50,5 +66,5 @@ export function initialTheme(): Theme {
 export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PAPER[theme])
-  localStorage.setItem(STORAGE_KEY, theme)
+  storeTheme(theme)
 }

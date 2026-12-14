@@ -35,7 +35,7 @@ Stack: React 19, Vite 8, TypeScript. Keine weiteren Laufzeit-Abhängigkeiten.
 
 ## Deployment (Cloudflare)
 
-Das Projekt ist eine statische Seite. `wrangler.jsonc` liefert den Ordner `dist` als Workers Static Assets aus.
+Das Projekt ist eine statische Seite. `wrangler.jsonc` liefert den Ordner `dist` als Workers Static Assets aus. Die Datei `public/_headers` setzt die Sicherheits-Header (CSP und weitere).
 
 In Cloudflare unter Workers & Pages das Git-Repository importieren:
 
