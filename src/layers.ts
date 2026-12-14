@@ -1,5 +1,5 @@
-import { drawItems, drawVisibleItems } from './render'
-import type { Camera, Item, Rect, Theme } from './types'
+import { drawEraser, drawItems, drawVisibleItems } from './render'
+import type { Camera, EraserPath, Item, Rect, Theme } from './types'
 
 export type Scene = {
   items: Item[]
@@ -60,13 +60,15 @@ function updateLayer(layer: Layer, scene: Scene, width: number, height: number) 
   renderLayer(layer, scene)
 }
 
-export function paintBoard(canvas: HTMLCanvasElement, layer: Layer, scene: Scene, overlay: Item[]) {
+export type Overlay = { items: Item[]; eraser: EraserPath | null }
+
+export function paintBoard(canvas: HTMLCanvasElement, layer: Layer, scene: Scene, overlay: Overlay) {
   const ctx = canvas.getContext('2d')
   if (!ctx || !canvas.width || !canvas.height) return
   updateLayer(layer, scene, canvas.width, canvas.height)
   clear(ctx)
   ctx.drawImage(layer.canvas, 0, 0)
-  if (!overlay.length) return
   applyCamera(ctx, scene)
-  drawItems(ctx, overlay, scene.theme)
+  drawItems(ctx, overlay.items, scene.theme)
+  if (overlay.eraser) drawEraser(ctx, overlay.eraser)
 }

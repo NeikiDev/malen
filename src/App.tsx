@@ -23,6 +23,15 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
 }
 
+function isSaveShortcut(event: KeyboardEvent, key: string): boolean {
+  return key === 's' && (event.metaKey || event.ctrlKey)
+}
+
+function blurTyping() {
+  const active = document.activeElement
+  if (isTyping(active)) (active as HTMLElement).blur()
+}
+
 function isFileDrag(event: DragEvent): boolean {
   return event.dataTransfer?.types.includes('Files') ?? false
 }
@@ -57,6 +66,7 @@ export function App() {
   const [menu, setMenu] = useState<Point | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const selecting = tool === 'select'
+  const overlayOpen = menu !== null || preview !== null
 
   useEffect(() => applyTheme(theme), [theme])
 
@@ -140,11 +150,14 @@ export function App() {
     if (selecting) leaveSelect()
   }
 
+  const startAreaSelect = () => {
+    blurTyping()
+    setMenu(null)
+    setPreview(null)
+    pickTool('select')
+  }
+
   const handleShortcut = (event: KeyboardEvent, key: string) => {
-    if (key === 's') {
-      event.preventDefault()
-      pickTool('select')
-    }
     if (key === 'z') {
       event.preventDefault()
       dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
@@ -182,13 +195,19 @@ export function App() {
   })
 
   useWindowEvent('keydown', (event) => {
-    if (isTyping(event.target)) return
     const key = event.key.toLowerCase()
+    if (isSaveShortcut(event, key)) {
+      event.preventDefault()
+      startAreaSelect()
+      return
+    }
+    if (isTyping(event.target)) return
+    if (key === 'escape') closeOverlays()
+    if (overlayOpen) return
     if (event.metaKey || event.ctrlKey) {
       handleShortcut(event, key)
       return
     }
-    if (key === 'escape') closeOverlays()
     if (key === 'enter' && selecting) copyAll()
     if (TOOL_KEYS[key]) pickTool(TOOL_KEYS[key])
   })

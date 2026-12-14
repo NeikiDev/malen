@@ -7,12 +7,14 @@ export type Tool = 'pen' | 'eraser' | 'text' | 'arrow' | 'rect' | 'select'
 export type ShapeKind = 'arrow' | 'rect'
 export type ColorId = 'ink' | 'red' | 'orange' | 'green' | 'blue' | 'purple'
 
+export type EraserPath = { points: Point[]; width: number }
+
 export type Stroke = {
   kind: 'stroke'
   points: Point[]
   color: ColorId
   width: number
-  erase: boolean
+  erasers?: EraserPath[]
 }
 
 export type TextItem = {
@@ -22,6 +24,7 @@ export type TextItem = {
   text: string
   color: ColorId
   size: number
+  erasers?: EraserPath[]
 }
 
 export type ImageItem = {
@@ -31,6 +34,7 @@ export type ImageItem = {
   w: number
   h: number
   bitmap: ImageBitmap
+  erasers?: EraserPath[]
 }
 
 export type ShapeItem = {
@@ -40,6 +44,7 @@ export type ShapeItem = {
   to: Point
   color: ColorId
   width: number
+  erasers?: EraserPath[]
 }
 
 export type Item = Stroke | TextItem | ImageItem | ShapeItem

@@ -82,12 +82,10 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .loader {
-    --loader-paper: #16171a;
-    --loader-ink: #f2f0ea;
-    --loader-accent: #ffa63d;
-  }
+:root[data-theme='dark'] .loader {
+  --loader-paper: #16171a;
+  --loader-ink: #f2f0ea;
+  --loader-accent: #ffa63d;
 }
 
 @media (prefers-reduced-motion: reduce) {

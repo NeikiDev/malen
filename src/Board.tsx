@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from 'react'
 import { distance, panBy, toScreen, toWorld, zoomAt } from './camera'
 import { extendDraftItem, newDraft } from './drafts'
-import type { Draft } from './drafts'
+import type { Draft, EraserDraft } from './drafts'
+import { erasesAny, moveItemTo } from './erasers'
 import type { HistoryAction } from './history'
 import { createLayer, paintBoard } from './layers'
+import type { Overlay } from './layers'
 import { LINE_HEIGHT, contains, itemBounds, textBounds } from './render'
 import { PALETTE, TEXT_SIZES } from './theme'
 import type { Camera, ColorId, ImageItem, Item, Point, Rect, TextItem, Theme, Tool } from './types'
@@ -97,11 +99,12 @@ function findMovableAt(items: Item[], at: Point): Movable | null {
   return findTextAt(items, at) ?? findLastAt(items, at, isImage)
 }
 
-function overlayItems(active: Moving | null, item: Draft | null): Item[] {
-  const overlay: Item[] = []
-  if (active) overlay.push(active.moved)
-  if (item) overlay.push(item)
-  return overlay
+function overlayOf(active: Moving | null, item: Draft | null): Overlay {
+  const items: Item[] = []
+  if (active) items.push(active.moved)
+  if (item?.kind === 'eraser') return { items, eraser: item }
+  if (item) items.push(item)
+  return { items, eraser: null }
 }
 
 function gridStyle(camera: Camera): CSSProperties {
@@ -160,7 +163,7 @@ export function Board(props: Props) {
       hiddenText: editor?.original ?? null,
       hiddenMove: moving.current?.original ?? null,
     }
-    paintBoard(canvas, layer, scene, overlayItems(moving.current, draft.current))
+    paintBoard(canvas, layer, scene, overlayOf(moving.current, draft.current))
   }
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -250,8 +253,9 @@ export function Board(props: Props) {
     if (!editor) return
     setEditor(null)
     const text = editor.text.trimEnd()
+    const erasers = editor.original?.erasers
     const next: TextItem | null = text.trim()
-      ? { kind: 'text', x: editor.x, y: editor.y, text, color: editor.color, size: editor.size }
+      ? { kind: 'text', x: editor.x, y: editor.y, text, color: editor.color, size: editor.size, erasers }
       : null
     if (!editor.original) {
       if (next) dispatch({ type: 'add', item: next })
@@ -271,7 +275,7 @@ export function Board(props: Props) {
     const active = moving.current
     if (!active) return
     const world = toWorld(cameraRef.current, at)
-    active.moved = { ...active.original, x: world.x - active.grab.x, y: world.y - active.grab.y }
+    active.moved = moveItemTo(active.original, world.x - active.grab.x, world.y - active.grab.y)
     scheduleDraw()
   }
 
@@ -320,6 +324,13 @@ export function Board(props: Props) {
     onCopyRegion({ x: origin.x, y: origin.y, w: rect.w / zoom, h: rect.h / zoom })
   }
 
+  const finishEraser = (item: EraserDraft, isTap: boolean): boolean => {
+    const path = { points: item.points, width: item.width }
+    scheduleDraw()
+    dispatch({ type: 'erase', path })
+    return isTap && erasesAny(items, path)
+  }
+
   const finishDraft = (current: Press, isTap: boolean): boolean => {
     const item = draft.current
     draft.current = null
@@ -328,6 +339,7 @@ export function Board(props: Props) {
       scheduleDraw()
       return false
     }
+    if (item.kind === 'eraser') return finishEraser(item, isTap)
     dispatch({ type: 'add', item })
     return isTap
   }
@@ -448,7 +460,6 @@ export function Board(props: Props) {
   }
 
   const handleEditorKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    event.stopPropagation()
     const done = event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)
     if (!done) return
     event.preventDefault()

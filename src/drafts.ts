@@ -1,18 +1,19 @@
 import { distance } from './camera'
 import { snapLine } from './shapes'
 import { ERASER_FACTOR, STROKE_WIDTHS } from './theme'
-import type { ColorId, Point, ShapeItem, Stroke, Tool } from './types'
+import type { ColorId, EraserPath, Point, ShapeItem, Stroke, Tool } from './types'
 
-export type Draft = Stroke | ShapeItem
+export type EraserDraft = EraserPath & { kind: 'eraser' }
+export type Draft = Stroke | ShapeItem | EraserDraft
 
 export function newDraft(tool: Tool, at: Point, color: ColorId, sizeIndex: number): Draft | null {
   const width = STROKE_WIDTHS[sizeIndex]
   if (tool === 'arrow' || tool === 'rect') {
     return { kind: 'shape', shape: tool, from: at, to: at, color, width }
   }
-  if (tool !== 'pen' && tool !== 'eraser') return null
-  const erase = tool === 'eraser'
-  return { kind: 'stroke', points: [at], color, width: erase ? width * ERASER_FACTOR : width, erase }
+  if (tool === 'eraser') return { kind: 'eraser', points: [at], width: width * ERASER_FACTOR }
+  if (tool !== 'pen') return null
+  return { kind: 'stroke', points: [at], color, width }
 }
 
 function appendSamples(points: Point[], samples: Point[], minGap: number) {

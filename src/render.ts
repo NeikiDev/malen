@@ -1,12 +1,15 @@
 import { shapePoints, traceShape } from './shapes'
 import { PALETTE, PAPER } from './theme'
-import type { ImageItem, Item, Point, Rect, ShapeItem, Stroke, TextItem, Theme } from './types'
+import type { EraserPath, ImageItem, Item, Point, Rect, ShapeItem, Stroke, TextItem, Theme } from './types'
 
 const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif'
 const EXPORT_SCALE = 2
 const EXPORT_MAX_SIDE = 4096
 const EXPORT_PADDING = 24
 const CULL_MARGIN = 16
+const TEXT_OVERHANG = 0.25
+const SCRATCH_PADDING = 2
+const ERASER_STYLE = '#000'
 
 export const LINE_HEIGHT = 1.3
 
@@ -34,7 +37,7 @@ export function textBounds(item: Pick<TextItem, 'x' | 'y' | 'text' | 'size'>): R
   }
 }
 
-function lineBounds(points: Point[], width: number): Rect {
+export function lineBounds(points: Point[], width: number): Rect {
   const xs = points.map((point) => point.x)
   const ys = points.map((point) => point.y)
   const half = width / 2
@@ -59,8 +62,8 @@ function union(a: Rect, b: Rect): Rect {
   }
 }
 
-function isVisibleInk(item: Item): boolean {
-  return item.kind !== 'stroke' || !item.erase
+function inflate(rect: Rect, by: number): Rect {
+  return { x: rect.x - by, y: rect.y - by, w: rect.w + by * 2, h: rect.h + by * 2 }
 }
 
 function measureItem(item: Item): Rect {
@@ -86,41 +89,31 @@ export function itemBounds(item: Item): Rect {
   return bounds
 }
 
-function overlaps(a: Rect, b: Rect): boolean {
-  const horizontal = a.x <= b.x + b.w + CULL_MARGIN && a.x + a.w >= b.x - CULL_MARGIN
-  const vertical = a.y <= b.y + b.h + CULL_MARGIN && a.y + a.h >= b.y - CULL_MARGIN
+export function overlaps(a: Rect, b: Rect, margin = CULL_MARGIN): boolean {
+  const horizontal = a.x <= b.x + b.w + margin && a.x + a.w >= b.x - margin
+  const vertical = a.y <= b.y + b.h + margin && a.y + a.h >= b.y - margin
   return horizontal && vertical
 }
 
 export function contentBounds(items: Item[]): Rect | null {
-  const boxes = items.filter(isVisibleInk).map(itemBounds)
-  if (!boxes.length) return null
-  const box = boxes.reduce(union)
-  return {
-    x: box.x - EXPORT_PADDING,
-    y: box.y - EXPORT_PADDING,
-    w: box.w + EXPORT_PADDING * 2,
-    h: box.h + EXPORT_PADDING * 2,
-  }
+  if (!items.length) return null
+  return inflate(items.map(itemBounds).reduce(union), EXPORT_PADDING)
 }
 
 export function contains(rect: Rect, x: number, y: number): boolean {
   return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
 
-function beginLine(ctx: CanvasRenderingContext2D, line: Stroke | ShapeItem, theme: Theme) {
-  ctx.strokeStyle = PALETTE[theme][line.color]
-  ctx.lineWidth = line.width
+function beginLine(ctx: CanvasRenderingContext2D, width: number, style: string) {
+  ctx.strokeStyle = style
+  ctx.lineWidth = width
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.beginPath()
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, theme: Theme) {
-  const points = stroke.points
+function tracePoints(ctx: CanvasRenderingContext2D, points: Point[]) {
   const last = points[points.length - 1]
-  ctx.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over'
-  beginLine(ctx, stroke, theme)
   ctx.moveTo(points[0].x, points[0].y)
   for (let i = 1; i < points.length - 1; i++) {
     const midX = (points[i].x + points[i + 1].x) / 2
@@ -128,33 +121,56 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, theme: Theme)
     ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY)
   }
   ctx.lineTo(last.x + 0.01, last.y)
+}
+
+function strokePath(ctx: CanvasRenderingContext2D, path: EraserPath, style: string) {
+  beginLine(ctx, path.width, style)
+  tracePoints(ctx, path.points)
   ctx.stroke()
+}
+
+export function drawEraser(ctx: CanvasRenderingContext2D, path: EraserPath) {
+  ctx.globalCompositeOperation = 'destination-out'
+  strokePath(ctx, path, ERASER_STYLE)
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, theme: Theme) {
+  strokePath(ctx, stroke, PALETTE[theme][stroke.color])
+}
+
+type TextLayout = { baseline: CanvasTextBaseline; offset: number }
+
+function textLayout(ctx: CanvasRenderingContext2D, item: TextItem, lineHeight: number): TextLayout {
+  const metrics = ctx.measureText(item.text)
+  const ascent = metrics.fontBoundingBoxAscent
+  const descent = metrics.fontBoundingBoxDescent
+  if (!Number.isFinite(ascent + descent)) return { baseline: 'middle', offset: lineHeight / 2 }
+  return { baseline: 'alphabetic', offset: (lineHeight - (ascent + descent)) / 2 + ascent }
 }
 
 function drawText(ctx: CanvasRenderingContext2D, item: TextItem, theme: Theme) {
   const lineHeight = item.size * LINE_HEIGHT
-  ctx.globalCompositeOperation = 'source-over'
   ctx.fillStyle = PALETTE[theme][item.color]
   ctx.font = textFont(item.size)
-  ctx.textBaseline = 'middle'
+  const layout = textLayout(ctx, item, lineHeight)
+  ctx.textBaseline = layout.baseline
   item.text.split('\n').forEach((line, index) => {
-    ctx.fillText(line, item.x, item.y + (index + 0.5) * lineHeight)
+    ctx.fillText(line, item.x, item.y + index * lineHeight + layout.offset)
   })
 }
 
 function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeItem, theme: Theme) {
-  ctx.globalCompositeOperation = 'source-over'
-  beginLine(ctx, shape, theme)
+  beginLine(ctx, shape.width, PALETTE[theme][shape.color])
   traceShape(ctx, shape)
   ctx.stroke()
 }
 
 function drawImage(ctx: CanvasRenderingContext2D, image: ImageItem) {
-  ctx.globalCompositeOperation = 'source-over'
   ctx.drawImage(image.bitmap, image.x, image.y, image.w, image.h)
 }
 
-function drawItem(ctx: CanvasRenderingContext2D, item: Item, theme: Theme) {
+function drawPlain(ctx: CanvasRenderingContext2D, item: Item, theme: Theme) {
   switch (item.kind) {
     case 'text':
       return drawText(ctx, item, theme)
@@ -167,9 +183,75 @@ function drawItem(ctx: CanvasRenderingContext2D, item: Item, theme: Theme) {
   }
 }
 
+let scratchContext: CanvasRenderingContext2D | null = null
+
+function scratch(): CanvasRenderingContext2D | null {
+  scratchContext ??= document.createElement('canvas').getContext('2d')
+  return scratchContext
+}
+
+function drawingBounds(item: Item): Rect {
+  const bounds = itemBounds(item)
+  if (item.kind !== 'text') return bounds
+  return inflate(bounds, item.size * TEXT_OVERHANG)
+}
+
+function devicePixels(ctx: CanvasRenderingContext2D, item: Item): Rect | null {
+  const matrix = ctx.getTransform()
+  const box = drawingBounds(item)
+  const start = matrix.transformPoint({ x: box.x, y: box.y })
+  const end = matrix.transformPoint({ x: box.x + box.w, y: box.y + box.h })
+  const left = Math.max(0, Math.floor(start.x) - SCRATCH_PADDING)
+  const top = Math.max(0, Math.floor(start.y) - SCRATCH_PADDING)
+  const right = Math.min(ctx.canvas.width, Math.ceil(end.x) + SCRATCH_PADDING)
+  const bottom = Math.min(ctx.canvas.height, Math.ceil(end.y) + SCRATCH_PADDING)
+  if (right <= left || bottom <= top) return null
+  return { x: left, y: top, w: right - left, h: bottom - top }
+}
+
+function growCanvas(canvas: HTMLCanvasElement, area: Rect) {
+  if (canvas.width < area.w) canvas.width = area.w
+  if (canvas.height < area.h) canvas.height = area.h
+}
+
+function beginScratch(layer: CanvasRenderingContext2D, area: Rect, matrix: DOMMatrix) {
+  growCanvas(layer.canvas, area)
+  layer.save()
+  layer.setTransform(1, 0, 0, 1, 0, 0)
+  layer.clearRect(0, 0, area.w, area.h)
+  layer.beginPath()
+  layer.rect(0, 0, area.w, area.h)
+  layer.clip()
+  layer.setTransform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e - area.x, matrix.f - area.y)
+}
+
+function blit(ctx: CanvasRenderingContext2D, layer: CanvasRenderingContext2D, area: Rect, matrix: DOMMatrix) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.drawImage(layer.canvas, 0, 0, area.w, area.h, area.x, area.y, area.w, area.h)
+  ctx.setTransform(matrix)
+}
+
+function drawErased(ctx: CanvasRenderingContext2D, item: Item, erasers: EraserPath[], theme: Theme) {
+  const layer = scratch()
+  if (!layer) return drawPlain(ctx, item, theme)
+  const area = devicePixels(ctx, item)
+  if (!area) return
+  const matrix = ctx.getTransform()
+  beginScratch(layer, area, matrix)
+  drawPlain(layer, item, theme)
+  for (const path of erasers) drawEraser(layer, path)
+  layer.restore()
+  blit(ctx, layer, area, matrix)
+}
+
+function drawItem(ctx: CanvasRenderingContext2D, item: Item, theme: Theme) {
+  const erasers = item.erasers
+  if (erasers?.length) return drawErased(ctx, item, erasers, theme)
+  drawPlain(ctx, item, theme)
+}
+
 export function drawItems(ctx: CanvasRenderingContext2D, items: Item[], theme: Theme) {
   for (const item of items) drawItem(ctx, item, theme)
-  ctx.globalCompositeOperation = 'source-over'
 }
 
 export function drawVisibleItems(
@@ -183,7 +265,6 @@ export function drawVisibleItems(
     if (hidden.includes(item) || !overlaps(itemBounds(item), view)) continue
     drawItem(ctx, item, theme)
   }
-  ctx.globalCompositeOperation = 'source-over'
 }
 
 export function renderRegion(items: Item[], region: Rect, theme: Theme): HTMLCanvasElement {
@@ -195,8 +276,9 @@ export function renderRegion(items: Item[], region: Rect, theme: Theme): HTMLCan
   if (!ctx) return canvas
   ctx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale)
   drawVisibleItems(ctx, items, theme, region)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalCompositeOperation = 'destination-over'
   ctx.fillStyle = PAPER[theme]
-  ctx.fillRect(region.x, region.y, region.w, region.h)
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
   return canvas
 }

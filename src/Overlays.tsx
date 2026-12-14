@@ -1,8 +1,17 @@
 import { memo, useMemo } from 'react'
+import { useFocusScope } from './focus'
+import type { FocusMove } from './focus'
 import type { Point } from './types'
 
 const MENU_WIDTH = 230
 const MENU_ROW = 40
+const MENU_KEYS: Record<string, FocusMove> = {
+  ArrowDown: 'next',
+  ArrowUp: 'previous',
+  Home: 'first',
+  End: 'last',
+}
+const DIALOG_KEYS: Record<string, FocusMove> = {}
 
 export type MenuEntry = { label: string; hint?: string; run: () => void }
 
@@ -11,6 +20,7 @@ type MenuProps = { at: Point; entries: MenuEntry[]; onClose: () => void }
 export function ContextMenu({ at, entries, onClose }: MenuProps) {
   const left = Math.min(at.x, window.innerWidth - MENU_WIDTH - 8)
   const top = Math.min(at.y, window.innerHeight - entries.length * MENU_ROW - 20)
+  const scope = useFocusScope<HTMLUListElement>(MENU_KEYS)
   return (
     <div
       className="backdrop"
@@ -21,9 +31,11 @@ export function ContextMenu({ at, entries, onClose }: MenuProps) {
       }}
     >
       <ul
+        ref={scope.ref}
         className="menu"
         role="menu"
         style={{ left, top, width: MENU_WIDTH }}
+        onKeyDown={scope.onKeyDown}
         onPointerDown={(event) => event.stopPropagation()}
       >
         {entries.map((entry) => (
@@ -78,12 +90,17 @@ function previewNote(fallback: boolean): string {
 
 export function CopyPreview({ image, fallback, onCopy, onShare, onSave, onClose }: PreviewProps) {
   const source = useMemo(() => image.toDataURL('image/png'), [image])
+  const scope = useFocusScope<HTMLDivElement>(DIALOG_KEYS)
   return (
     <div className="backdrop dim" onPointerDown={onClose}>
       <div
+        ref={scope.ref}
         className="preview panel"
         role="dialog"
+        aria-modal="true"
         aria-label="Bild kopieren"
+        tabIndex={-1}
+        onKeyDown={scope.onKeyDown}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <img src={source} alt="Ausgewählter Bereich" />
