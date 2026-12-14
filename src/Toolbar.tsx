@@ -21,10 +21,11 @@ type ButtonProps = {
   onClick: () => void
   active?: boolean
   disabled?: boolean
+  shortcut?: string
   children: ReactNode
 }
 
-function IconButton({ label, onClick, active, disabled, children }: ButtonProps) {
+function IconButton({ label, onClick, active, disabled, shortcut, children }: ButtonProps) {
   return (
     <button
       type="button"
@@ -36,6 +37,7 @@ function IconButton({ label, onClick, active, disabled, children }: ButtonProps)
       onClick={onClick}
     >
       {children}
+      {shortcut && <kbd className="shortcut">{shortcut}</kbd>}
     </button>
   )
 }
@@ -103,13 +105,13 @@ export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }:
   return (
     <footer className="dock">
       <div className="panel">
-        <IconButton label="Stift (P)" active={tool === 'pen'} onClick={() => onTool('pen')}>
+        <IconButton label="Stift (P)" shortcut="P" active={tool === 'pen'} onClick={() => onTool('pen')}>
           <PenIcon />
         </IconButton>
-        <IconButton label="Radierer (E)" active={tool === 'eraser'} onClick={() => onTool('eraser')}>
+        <IconButton label="Radierer (E)" shortcut="E" active={tool === 'eraser'} onClick={() => onTool('eraser')}>
           <EraserIcon />
         </IconButton>
-        <IconButton label="Text (T oder Doppelklick)" active={tool === 'text'} onClick={() => onTool('text')}>
+        <IconButton label="Text (T oder Doppelklick)" shortcut="T" active={tool === 'text'} onClick={() => onTool('text')}>
           <TextIcon />
         </IconButton>
         <span className="divider" />

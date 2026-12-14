@@ -149,6 +149,7 @@ button:focus-visible {
 }
 
 .icon-button {
+  position: relative;
   display: grid;
   place-items: center;
   width: 40px;
@@ -169,6 +170,23 @@ button:focus-visible {
 .icon-button[aria-pressed='true'] {
   background: var(--fg);
   color: var(--paper);
+}
+
+.shortcut {
+  display: none;
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.icon-button[aria-pressed='true'] .shortcut {
+  color: inherit;
+  opacity: 0.65;
 }
 
 .divider {
@@ -350,6 +368,58 @@ button:focus-visible {
   from {
     opacity: 0;
     transform: translate(-50%, 6px);
+  }
+}
+
+.legend {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: none;
+  grid-template-columns: auto auto;
+  gap: 5px 8px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.legend-row {
+  display: contents;
+}
+
+.legend dt {
+  display: flex;
+  gap: 3px;
+}
+
+.legend dd {
+  margin: 0;
+  align-self: center;
+}
+
+.legend kbd {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: var(--hover);
+  font: inherit;
+  line-height: 16px;
+  text-align: center;
+  color: var(--fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shortcut {
+    display: block;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 560px) {
+  .legend {
+    display: grid;
   }
 }
 

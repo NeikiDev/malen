@@ -3,7 +3,7 @@ import { Board } from './Board'
 import { START_CAMERA } from './camera'
 import { copyCanvas, downloadCanvas } from './clipboard'
 import { EMPTY_HISTORY, historyReducer } from './history'
-import { ContextMenu, CopyPreview, SelectHint } from './Overlays'
+import { ContextMenu, CopyPreview, Legend, SelectHint } from './Overlays'
 import type { MenuEntry } from './Overlays'
 import { contentBounds, renderRegion } from './render'
 import { applyTheme, initialTheme } from './theme'
@@ -163,6 +163,7 @@ export function App() {
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         onToggleSelect={() => (selecting ? leaveSelect() : pickTool('select'))}
       />
+      <Legend />
       {selecting && <SelectHint onCopyAll={copyAll} onCancel={leaveSelect} />}
       <Dock
         theme={theme}

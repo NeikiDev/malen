@@ -94,3 +94,35 @@ export function CopyPreview({ image, onCopy, onSave, onClose }: PreviewProps) {
     </div>
   )
 }
+
+function isApplePlatform(): boolean {
+  return /Mac|iPhone|iPad/.test(navigator.platform)
+}
+
+const MOD_KEY = isApplePlatform() ? '⌘' : 'Strg'
+
+const LEGEND = [
+  { keys: [MOD_KEY, 'S'], label: 'Bereich kopieren' },
+  { keys: [MOD_KEY, 'C'], label: 'Alles kopieren' },
+  { keys: [MOD_KEY, 'Z'], label: 'Rückgängig' },
+  { keys: ['⇧', MOD_KEY, 'Z'], label: 'Wiederholen' },
+  { keys: ['Doppelklick'], label: 'Text' },
+  { keys: ['Esc'], label: 'Abbrechen' },
+]
+
+export function Legend() {
+  return (
+    <dl className="legend" aria-label="Tastenkürzel">
+      {LEGEND.map((row) => (
+        <div key={row.label} className="legend-row">
+          <dt>
+            {row.keys.map((key) => (
+              <kbd key={key}>{key}</kbd>
+            ))}
+          </dt>
+          <dd>{row.label}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
