@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import type { Point } from './types'
 
 const MENU_WIDTH = 230
@@ -63,12 +64,20 @@ export function SelectHint({ onCopyAll, onCancel }: HintProps) {
 
 type PreviewProps = {
   image: HTMLCanvasElement
+  fallback: boolean
   onCopy: () => void
+  onShare?: () => void
   onSave: () => void
   onClose: () => void
 }
 
-export function CopyPreview({ image, onCopy, onSave, onClose }: PreviewProps) {
+function previewNote(fallback: boolean): string {
+  if (fallback) return 'Der Browser braucht noch einen Klick zum Kopieren.'
+  return 'Kopieren oder direkt an eine App senden.'
+}
+
+export function CopyPreview({ image, fallback, onCopy, onShare, onSave, onClose }: PreviewProps) {
+  const source = useMemo(() => image.toDataURL('image/png'), [image])
   return (
     <div className="backdrop dim" onPointerDown={onClose}>
       <div
@@ -77,12 +86,17 @@ export function CopyPreview({ image, onCopy, onSave, onClose }: PreviewProps) {
         aria-label="Bild kopieren"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <img src={image.toDataURL('image/png')} alt="Ausgewählter Bereich" />
-        <p>Der Browser braucht noch einen Klick zum Kopieren.</p>
+        <img src={source} alt="Ausgewählter Bereich" />
+        <p>{previewNote(fallback)}</p>
         <div className="preview-actions">
           <button type="button" className="primary" onClick={onCopy}>
             Kopieren
           </button>
+          {onShare && (
+            <button type="button" onClick={onShare}>
+              Teilen
+            </button>
+          )}
           <button type="button" onClick={onSave}>
             Als PNG speichern
           </button>
@@ -104,13 +118,14 @@ const MOD_KEY = isApplePlatform() ? '⌘' : 'Strg'
 const LEGEND = [
   { keys: [MOD_KEY, 'S'], label: 'Bereich kopieren' },
   { keys: [MOD_KEY, 'C'], label: 'Alles kopieren' },
+  { keys: [MOD_KEY, 'V'], label: 'Bild einfügen' },
   { keys: [MOD_KEY, 'Z'], label: 'Rückgängig' },
   { keys: ['⇧', MOD_KEY, 'Z'], label: 'Wiederholen' },
   { keys: ['Doppelklick'], label: 'Text' },
   { keys: ['Esc'], label: 'Abbrechen' },
 ]
 
-export function Legend() {
+export const Legend = memo(function Legend() {
   return (
     <dl className="legend" aria-label="Tastenkürzel">
       {LEGEND.map((row) => (
@@ -125,4 +140,8 @@ export function Legend() {
       ))}
     </dl>
   )
-}
+})
+
+export const VersionTag = memo(function VersionTag() {
+  return <p className="version-tag">Malen {import.meta.env.VITE_APP_VERSION}</p>
+})

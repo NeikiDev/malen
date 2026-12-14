@@ -1,8 +1,10 @@
-# malen
+# Malen
 
 Ein kleines Skizzenbrett im Browser. Malen, Text setzen, einen Bereich auswählen und als Bild in die Zwischenablage kopieren, zum Beispiel um die Skizze an einen KI-Assistenten zu geben.
 
 Alles läuft im Browser. Es gibt keinen Server, kein Konto und keinen Speicher: Nach dem Neuladen ist das Blatt wieder leer.
+
+Die Seite lässt sich auf dem Handy zum Home-Bildschirm hinzufügen und startet dann wie eine App.
 
 ## Bedienung
 
@@ -10,15 +12,19 @@ Alles läuft im Browser. Es gibt keinen Server, kein Konto und keinen Speicher: 
 |---|---|---|
 | Malen | Ziehen | Mit einem Finger ziehen |
 | Text | Doppelklick, oder Werkzeug Text | Doppeltipp, oder Werkzeug Text |
-| Text verschieben | Werkzeug Text, dann Text ziehen | Werkzeug Text, dann Text ziehen |
+| Gerade Linie | Shift halten beim Malen | |
+| Pfeil, Rechteck | Werkzeug wählen, dann ziehen | Werkzeug wählen, dann ziehen |
+| Bild einfügen | Cmd/Strg + V, Datei aufs Blatt ziehen, oder Knopf Bild | Knopf Bild |
+| Text oder Bild verschieben | Werkzeug Text, dann ziehen | Werkzeug Text, dann ziehen |
 | Blatt verschieben | Scrollen (zwei Finger), mittlere Maustaste | Zwei Finger ziehen |
 | Zoomen | Pinch, oder Cmd/Strg + Scrollen | Pinch |
 | Bereich kopieren | Cmd/Strg + S, dann Bereich aufziehen | Knopf Kopieren, dann Bereich aufziehen |
 | Alles kopieren | Cmd/Strg + C | Kopieren, dann Alles kopieren |
+| Teilen (zum Beispiel an die Claude App) | Knopf Teilen, falls das Kopieren nicht klappt und der Browser Teilen kann | Kopieren, Bereich aufziehen, dann Teilen |
 | Menü | Rechtsklick | |
 | Rückgängig | Cmd/Strg + Z, mit Shift wiederholen | Knopf oben links |
 
-Weitere Tasten: `P` Stift, `E` Radierer, `T` Text, `Esc` abbrechen.
+Weitere Tasten: `P` Stift, `E` Radierer, `T` Text, `A` Pfeil, `R` Rechteck, `Esc` abbrechen.
 
 ## Entwicklung
 
@@ -30,6 +36,8 @@ npm run dev
 ```bash
 npm run build
 ```
+
+Der Tab-Titel und die rechte untere Ecke der Seite zeigen den kurzen Git-Hash des ausgelieferten Commits.
 
 Stack: React 19, Vite 8, TypeScript. Keine weiteren Laufzeit-Abhängigkeiten.
 

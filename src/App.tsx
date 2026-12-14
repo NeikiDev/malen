@@ -1,9 +1,10 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Board } from './Board'
 import { START_CAMERA } from './camera'
-import { copyCanvas, downloadCanvas } from './clipboard'
+import { canShareFiles, copyCanvas, downloadCanvas, preparePng, shareCanvas } from './clipboard'
 import { EMPTY_HISTORY, historyReducer } from './history'
-import { ContextMenu, CopyPreview, Legend, SelectHint } from './Overlays'
+import { firstImageFile, loadImage, placeImage } from './images'
+import { ContextMenu, CopyPreview, Legend, SelectHint, VersionTag } from './Overlays'
 import type { MenuEntry } from './Overlays'
 import { contentBounds, renderRegion } from './render'
 import { applyTheme, initialTheme } from './theme'
@@ -11,22 +12,37 @@ import { Dock, TopBar } from './Toolbar'
 import type { ColorId, Point, Rect, Theme, Tool } from './types'
 
 const TOAST_MS = 2400
-const TOOL_KEYS: Record<string, Tool> = { p: 'pen', b: 'pen', e: 'eraser', t: 'text' }
+const COPIED = 'Kopiert. Jetzt bei Claude einfügen.'
+const CAN_SHARE = canShareFiles()
+const TOOL_KEYS: Record<string, Tool> = { p: 'pen', b: 'pen', e: 'eraser', t: 'text', a: 'arrow', r: 'rect' }
 
 type Toast = { id: number; text: string }
+type Preview = { image: HTMLCanvasElement; fallback: boolean }
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
 }
 
-function useWindowKeydown(handler: (event: KeyboardEvent) => void) {
+function isFileDrag(event: DragEvent): boolean {
+  return event.dataTransfer?.types.includes('Files') ?? false
+}
+
+function prefersShareSheet(): boolean {
+  return CAN_SHARE && window.matchMedia('(pointer: coarse)').matches
+}
+
+function useStableHandler<A extends unknown[]>(handler: (...args: A) => void): (...args: A) => void {
   const latest = useRef(handler)
   latest.current = handler
+  return useCallback((...args: A) => latest.current(...args), [])
+}
+
+function useWindowEvent<K extends keyof WindowEventMap>(type: K, handler: (event: WindowEventMap[K]) => void) {
+  const listener = useStableHandler(handler)
   useEffect(() => {
-    const listener = (event: KeyboardEvent) => latest.current(event)
-    window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
-  }, [])
+    window.addEventListener(type, listener)
+    return () => window.removeEventListener(type, listener)
+  }, [type, listener])
 }
 
 export function App() {
@@ -39,7 +55,7 @@ export function App() {
   const [camera, setCamera] = useState(START_CAMERA)
   const [toast, setToast] = useState<Toast | null>(null)
   const [menu, setMenu] = useState<Point | null>(null)
-  const [preview, setPreview] = useState<HTMLCanvasElement | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
   const selecting = tool === 'select'
 
   useEffect(() => applyTheme(theme), [theme])
@@ -52,12 +68,23 @@ export function App() {
 
   const showToast = (text: string) => setToast({ id: Date.now(), text })
 
-  const pickTool = (next: Tool) => {
+  const pickTool = useStableHandler((next: Tool) => {
     setTool(next)
     if (next !== 'select') setDrawTool(next)
-  }
+  })
 
   const leaveSelect = () => setTool(drawTool)
+
+  const undo = useStableHandler(() => dispatch({ type: 'undo' }))
+  const redo = useStableHandler(() => dispatch({ type: 'redo' }))
+  const clear = useStableHandler(() => dispatch({ type: 'clear' }))
+  const toggleTheme = useStableHandler(() => setTheme(theme === 'dark' ? 'light' : 'dark'))
+  const toggleSelect = useStableHandler(() => (selecting ? leaveSelect() : pickTool('select')))
+
+  const openPreview = (image: HTMLCanvasElement, fallback: boolean) => {
+    if (CAN_SHARE) preparePng(image)
+    setPreview({ image, fallback })
+  }
 
   const copy = async (region: Rect | null) => {
     const target = region ?? contentBounds(history.items)
@@ -66,8 +93,12 @@ export function App() {
       return
     }
     const image = renderRegion(history.items, target, theme)
-    if (await copyCanvas(image)) showToast('Kopiert. Jetzt bei Claude einfügen.')
-    else setPreview(image)
+    if (prefersShareSheet()) {
+      openPreview(image, false)
+      return
+    }
+    if (await copyCanvas(image)) showToast(COPIED)
+    else openPreview(image, true)
   }
 
   const copyAll = () => {
@@ -91,9 +122,16 @@ export function App() {
 
   const retryCopy = async () => {
     if (!preview) return
-    const copied = await copyCanvas(preview)
-    showToast(copied ? 'Kopiert. Jetzt bei Claude einfügen.' : 'Kopieren ist hier nicht erlaubt, bitte speichern')
+    const copied = await copyCanvas(preview.image)
+    showToast(copied ? COPIED : 'Kopieren ist hier nicht erlaubt, bitte speichern')
     if (copied) setPreview(null)
+  }
+
+  const sharePreview = async () => {
+    if (!preview) return
+    const result = await shareCanvas(preview.image)
+    if (result === 'shared') setPreview(null)
+    if (result === 'failed') showToast('Teilen hat nicht geklappt, bitte speichern')
   }
 
   const closeOverlays = () => {
@@ -117,7 +155,33 @@ export function App() {
     }
   }
 
-  useWindowKeydown((event) => {
+  const insertImage = async (file: File, at?: Point) => {
+    const bitmap = await loadImage(file)
+    if (!bitmap) return
+    dispatch({ type: 'add', item: placeImage(bitmap, camera, at) })
+  }
+
+  const pickImage = useStableHandler((file: File) => void insertImage(file))
+
+  useWindowEvent('paste', (event) => {
+    const file = firstImageFile(event.clipboardData?.files)
+    if (!file) return
+    event.preventDefault()
+    void insertImage(file)
+  })
+
+  useWindowEvent('dragover', (event) => {
+    if (isFileDrag(event)) event.preventDefault()
+  })
+
+  useWindowEvent('drop', (event) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    const file = firstImageFile(event.dataTransfer?.files)
+    if (file) void insertImage(file, { x: event.clientX, y: event.clientY })
+  })
+
+  useWindowEvent('keydown', (event) => {
     if (isTyping(event.target)) return
     const key = event.key.toLowerCase()
     if (event.metaKey || event.ctrlKey) {
@@ -133,8 +197,8 @@ export function App() {
     { label: 'Bereich kopieren', hint: '⌘S', run: () => pickTool('select') },
     { label: 'Alles kopieren', hint: '⌘C', run: copyAll },
     { label: 'Als PNG speichern', run: saveAll },
-    { label: 'Rückgängig', hint: '⌘Z', run: () => dispatch({ type: 'undo' }) },
-    { label: 'Alles löschen', run: () => dispatch({ type: 'clear' }) },
+    { label: 'Rückgängig', hint: '⌘Z', run: undo },
+    { label: 'Alles löschen', run: clear },
   ]
 
   return (
@@ -157,13 +221,14 @@ export function App() {
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
         canClear={history.items.length > 0}
-        onUndo={() => dispatch({ type: 'undo' })}
-        onRedo={() => dispatch({ type: 'redo' })}
-        onClear={() => dispatch({ type: 'clear' })}
-        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-        onToggleSelect={() => (selecting ? leaveSelect() : pickTool('select'))}
+        onUndo={undo}
+        onRedo={redo}
+        onClear={clear}
+        onToggleTheme={toggleTheme}
+        onToggleSelect={toggleSelect}
       />
       <Legend />
+      <VersionTag />
       {selecting && <SelectHint onCopyAll={copyAll} onCancel={leaveSelect} />}
       <Dock
         theme={theme}
@@ -173,13 +238,16 @@ export function App() {
         onTool={pickTool}
         onColor={setColor}
         onSize={setSizeIndex}
+        onImage={pickImage}
       />
       {menu && <ContextMenu at={menu} entries={menuEntries} onClose={() => setMenu(null)} />}
       {preview && (
         <CopyPreview
-          image={preview}
+          image={preview.image}
+          fallback={preview.fallback}
           onCopy={() => void retryCopy()}
-          onSave={() => downloadCanvas(preview)}
+          onShare={CAN_SHARE ? () => void sharePreview() : undefined}
+          onSave={() => downloadCanvas(preview.image)}
           onClose={() => setPreview(null)}
         />
       )}

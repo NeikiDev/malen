@@ -203,12 +203,20 @@ button:focus-visible {
 }
 
 .swatch {
+  position: relative;
   width: 26px;
   height: 26px;
   margin: 7px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
   transition: transform 0.12s ease;
+}
+
+.swatch::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
 }
 
 .swatch:hover {
@@ -411,13 +419,52 @@ button:focus-visible {
   color: var(--fg);
 }
 
+.version-tag {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: none;
+  margin: 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+@media (min-width: 1080px) {
+  .version-tag {
+    display: block;
+  }
+}
+
+@media (max-width: 440px) {
+  .dock .icon-button {
+    width: 36px;
+  }
+
+  .dock .divider {
+    margin: 0 2px;
+  }
+
+  .dock .swatch {
+    margin: 7px 4px;
+  }
+}
+
+@media (pointer: coarse) {
+  .preview-actions button {
+    height: 40px;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .shortcut {
     display: block;
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 900px) and (min-height: 560px) {
+@media (hover: hover) and (pointer: fine) and (min-width: 1080px) and (min-height: 560px) {
   .legend {
     display: grid;
   }

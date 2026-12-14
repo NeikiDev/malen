@@ -36,3 +36,7 @@ export function zoomAt(camera: Camera, screen: Point, factor: number): Camera {
     y: anchor.y - screen.y / zoom,
   }
 }
+
+export function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}

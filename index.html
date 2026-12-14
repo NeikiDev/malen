@@ -8,11 +8,32 @@
     />
     <meta name="theme-color" content="#f7f4ed" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Malen" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="description" content="Schnelle Skizzen im Browser, direkt in die Zwischenablage." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>malen</title>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/loader.css" />
+    <title>Malen %VITE_APP_VERSION%</title>
   </head>
   <body>
+    <div id="loader" class="loader" aria-hidden="true">
+      <svg class="loader-mark" viewBox="12 18 76 62" xmlns="http://www.w3.org/2000/svg">
+        <path
+          class="loader-stroke"
+          d="M23 68C31 42 41 36 47 48C53 60 61 62 67 46"
+          pathLength="1"
+          stroke-dasharray="1 1"
+          fill="none"
+          stroke-width="11"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle class="loader-dot" cx="77" cy="32" r="7.5" />
+      </svg>
+      <p class="loader-name">Malen</p>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

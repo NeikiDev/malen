@@ -81,3 +81,24 @@ export const AreaIcon = () => (
     <rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3 3.4" />
   </Icon>
 )
+
+export const ArrowIcon = () => (
+  <Icon>
+    <path d="M5 19L19 5" />
+    <path d="M10 5h9v9" />
+  </Icon>
+)
+
+export const RectIcon = () => (
+  <Icon>
+    <rect x="4" y="6" width="16" height="12" rx="1.5" />
+  </Icon>
+)
+
+export const ImageIcon = () => (
+  <Icon>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <circle cx="9" cy="10" r="1.6" />
+    <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
+  </Icon>
+)

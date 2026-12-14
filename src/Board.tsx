@@ -1,16 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from 'react'
-import { panBy, toScreen, toWorld, zoomAt } from './camera'
+import { distance, panBy, toScreen, toWorld, zoomAt } from './camera'
+import { extendDraftItem, newDraft } from './drafts'
+import type { Draft } from './drafts'
 import type { HistoryAction } from './history'
-import { LINE_HEIGHT, contains, drawItems, textBounds } from './render'
-import { ERASER_FACTOR, PALETTE, STROKE_WIDTHS, TEXT_SIZES } from './theme'
-import type { Camera, ColorId, Item, Point, Rect, Stroke, TextItem, Theme, Tool } from './types'
+import { createLayer, paintBoard } from './layers'
+import { LINE_HEIGHT, contains, itemBounds, textBounds } from './render'
+import { PALETTE, TEXT_SIZES } from './theme'
+import type { Camera, ColorId, ImageItem, Item, Point, Rect, TextItem, Theme, Tool } from './types'
 
 const TAP_SLOP = 6
 const DOUBLE_TAP_MS = 380
 const DOUBLE_TAP_DISTANCE = 28
 const MIN_SELECTION = 8
 const GRID = 24
+const MAX_PIXEL_RATIO = 2
+const MIN_SAMPLE_GAP = 0.75
 
 type Editor = {
   x: number
@@ -25,7 +30,8 @@ type Press = { start: Point; moved: boolean; closedEditor: boolean }
 type Tap = { time: number; at: Point; addedDot: boolean }
 type Pinch = { distance: number; center: Point }
 type Selection = { from: Point; to: Point }
-type Moving = { original: TextItem; grab: Point; moved: TextItem }
+type Movable = TextItem | ImageItem
+type Moving = { original: Movable; grab: Point; moved: Movable }
 type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number }
 
 type Props = {
@@ -43,10 +49,6 @@ type Props = {
 
 function screenPoint(event: { clientX: number; clientY: number }): Point {
   return { x: event.clientX, y: event.clientY }
-}
-
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
 function pinchState(pointers: Map<number, Point>): Pinch {
@@ -71,18 +73,35 @@ function selectionRect(selection: Selection): Rect {
   }
 }
 
-function findTextAt(items: Item[], at: Point): TextItem | null {
+function isText(item: Item): item is TextItem {
+  return item.kind === 'text'
+}
+
+function isImage(item: Item): item is ImageItem {
+  return item.kind === 'image'
+}
+
+function findLastAt<T extends Movable>(items: Item[], at: Point, match: (item: Item) => item is T): T | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]
-    if (item.kind === 'text' && contains(textBounds(item), at.x, at.y)) return item
+    if (match(item) && contains(itemBounds(item), at.x, at.y)) return item
   }
   return null
 }
 
-function layerItems(items: Item[], hidden: (Item | null | undefined)[], extra: (Item | null | undefined)[]): Item[] {
-  const visible = items.filter((item) => !hidden.includes(item))
-  const added = extra.filter((item): item is Item => item != null)
-  return [...visible, ...added]
+function findTextAt(items: Item[], at: Point): TextItem | null {
+  return findLastAt(items, at, isText)
+}
+
+function findMovableAt(items: Item[], at: Point): Movable | null {
+  return findTextAt(items, at) ?? findLastAt(items, at, isImage)
+}
+
+function overlayItems(active: Moving | null, item: Draft | null): Item[] {
+  const overlay: Item[] = []
+  if (active) overlay.push(active.moved)
+  if (item) overlay.push(item)
+  return overlay
 }
 
 function gridStyle(camera: Camera): CSSProperties {
@@ -116,7 +135,7 @@ export function Board(props: Props) {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const pointers = useRef(new Map<number, Point>())
-  const draft = useRef<Stroke | null>(null)
+  const draft = useRef<Draft | null>(null)
   const moving = useRef<Moving | null>(null)
   const press = useRef<Press | null>(null)
   const lastTap = useRef<Tap | null>(null)
@@ -124,22 +143,24 @@ export function Board(props: Props) {
   const panFrom = useRef<Point | null>(null)
   const frame = useRef(0)
   const cameraRef = useRef(camera)
-  const pixelRatio = window.devicePixelRatio || 1
+  const [layer] = useState(createLayer)
+  const pixelRatio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1)
   const isEditing = editor !== null
 
   cameraRef.current = camera
 
   const draw = () => {
     const canvas = canvasRef.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const scale = pixelRatio * camera.zoom
-    const hidden = [editor?.original, moving.current?.original]
-    const extra = [moving.current?.moved, draft.current]
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale)
-    drawItems(ctx, layerItems(items, hidden, extra), theme)
+    if (!canvas) return
+    const scene = {
+      items,
+      theme,
+      camera,
+      pixelRatio,
+      hiddenText: editor?.original ?? null,
+      hiddenMove: moving.current?.original ?? null,
+    }
+    paintBoard(canvas, layer, scene, overlayItems(moving.current, draft.current))
   }
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -241,12 +262,12 @@ export function Board(props: Props) {
 
   const startMove = (at: Point) => {
     const world = toWorld(cameraRef.current, at)
-    const hit = findTextAt(items, world)
+    const hit = findMovableAt(items, world)
     if (!hit) return
     moving.current = { original: hit, grab: { x: world.x - hit.x, y: world.y - hit.y }, moved: hit }
   }
 
-  const dragText = (at: Point) => {
+  const dragItem = (at: Point) => {
     const active = moving.current
     if (!active) return
     const world = toWorld(cameraRef.current, at)
@@ -262,26 +283,18 @@ export function Board(props: Props) {
   const beginTool = (at: Point) => {
     if (tool === 'text' && !isEditing) startMove(at)
     if (tool === 'select') setSelection({ from: at, to: at })
-    if (tool !== 'pen' && tool !== 'eraser') return
-    const erase = tool === 'eraser'
-    draft.current = {
-      kind: 'stroke',
-      points: [toWorld(cameraRef.current, at)],
-      color,
-      width: STROKE_WIDTHS[sizeIndex] * (erase ? ERASER_FACTOR : 1),
-      erase,
-    }
+    draft.current = newDraft(tool, toWorld(cameraRef.current, at), color, sizeIndex)
     scheduleDraw()
   }
 
   const extendDraft = (event: ReactPointerEvent) => {
-    const stroke = draft.current
-    if (!stroke) return
+    const item = draft.current
+    if (!item) return
     const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? []
     const samples = coalesced.length ? coalesced : [event.nativeEvent]
-    for (const sample of samples) {
-      stroke.points.push(toWorld(cameraRef.current, screenPoint(sample)))
-    }
+    const view = cameraRef.current
+    const points = samples.map((sample) => toWorld(view, screenPoint(sample)))
+    extendDraftItem(item, points, event.shiftKey, MIN_SAMPLE_GAP / view.zoom)
     scheduleDraw()
   }
 
@@ -307,15 +320,15 @@ export function Board(props: Props) {
     onCopyRegion({ x: origin.x, y: origin.y, w: rect.w / zoom, h: rect.h / zoom })
   }
 
-  const finishStroke = (current: Press, isTap: boolean): boolean => {
-    const stroke = draft.current
+  const finishDraft = (current: Press, isTap: boolean): boolean => {
+    const item = draft.current
     draft.current = null
-    if (!stroke) return false
-    if (isTap && current.closedEditor) {
+    if (!item) return false
+    if (isTap && (current.closedEditor || item.kind === 'shape')) {
       scheduleDraw()
       return false
     }
-    dispatch({ type: 'add', item: stroke })
+    dispatch({ type: 'add', item })
     return isTap
   }
 
@@ -338,7 +351,7 @@ export function Board(props: Props) {
       finishSelection(current.start, at)
       return false
     }
-    return finishStroke(current, isTap)
+    return finishDraft(current, isTap)
   }
 
   const openFromDoubleTap = (previous: Tap, at: Point) => {
@@ -402,7 +415,7 @@ export function Board(props: Props) {
     if (distance(at, current.start) > TAP_SLOP) current.moved = true
     setSelection((active) => active && { from: active.from, to: at })
     extendDraft(event)
-    dragText(at)
+    dragItem(at)
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {

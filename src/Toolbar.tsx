@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
+import { memo, useRef } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import {
   AreaIcon,
+  ArrowIcon,
   EraserIcon,
+  ImageIcon,
   MoonIcon,
   PenIcon,
+  RectIcon,
   RedoIcon,
   SunIcon,
   TextIcon,
@@ -55,7 +59,7 @@ type TopBarProps = {
   onToggleSelect: () => void
 }
 
-export function TopBar(props: TopBarProps) {
+export const TopBar = memo(function TopBar(props: TopBarProps) {
   return (
     <header className="top-bar">
       <div className="panel">
@@ -89,7 +93,7 @@ export function TopBar(props: TopBarProps) {
       </div>
     </header>
   )
-}
+})
 
 type DockProps = {
   theme: Theme
@@ -99,9 +103,27 @@ type DockProps = {
   onTool: (tool: Tool) => void
   onColor: (color: ColorId) => void
   onSize: (index: number) => void
+  onImage: (file: File) => void
 }
 
-export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }: DockProps) {
+function ImagePicker({ onImage }: { onImage: (file: File) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) onImage(file)
+  }
+  return (
+    <>
+      <IconButton label="Bild einfügen" onClick={() => inputRef.current?.click()}>
+        <ImageIcon />
+      </IconButton>
+      <input ref={inputRef} type="file" accept="image/*" hidden onChange={handleChange} />
+    </>
+  )
+}
+
+export const Dock = memo(function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize, onImage }: DockProps) {
   return (
     <footer className="dock">
       <div className="panel">
@@ -114,7 +136,16 @@ export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }:
         <IconButton label="Text (T oder Doppelklick)" shortcut="T" active={tool === 'text'} onClick={() => onTool('text')}>
           <TextIcon />
         </IconButton>
+        <IconButton label="Pfeil (A)" shortcut="A" active={tool === 'arrow'} onClick={() => onTool('arrow')}>
+          <ArrowIcon />
+        </IconButton>
+        <IconButton label="Rechteck (R)" shortcut="R" active={tool === 'rect'} onClick={() => onTool('rect')}>
+          <RectIcon />
+        </IconButton>
         <span className="divider" />
+        <ImagePicker onImage={onImage} />
+      </div>
+      <div className="panel">
         {STROKE_WIDTHS.map((width, index) => (
           <IconButton
             key={width}
@@ -125,8 +156,7 @@ export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }:
             <span className="size-dot" style={{ width: SIZE_DOTS[index], height: SIZE_DOTS[index] }} />
           </IconButton>
         ))}
-      </div>
-      <div className="panel">
+        <span className="divider" />
         {COLOR_IDS.map((id) => (
           <button
             key={id}
@@ -142,4 +172,4 @@ export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }:
       </div>
     </footer>
   )
-}
+})
