@@ -2,14 +2,15 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Board } from './Board'
 import { START_CAMERA } from './camera'
 import { canShareFiles, copyCanvas, downloadCanvas, preparePng, shareCanvas } from './clipboard'
-import { EMPTY_HISTORY, historyReducer } from './history'
+import { EMPTY_HISTORY, canReorder, historyReducer } from './history'
+import type { Order } from './history'
 import { firstImageFile, loadImage, placeImage } from './images'
 import { ContextMenu, CopyPreview, Legend, SelectHint, VersionTag } from './Overlays'
 import type { MenuEntry } from './Overlays'
 import { contentBounds, renderRegion } from './render'
 import { applyTheme, initialTheme } from './theme'
 import { Dock, TopBar } from './Toolbar'
-import type { ColorId, Point, Rect, Theme, Tool } from './types'
+import type { ColorId, Item, Point, Rect, Theme, Tool } from './types'
 
 const TOAST_MS = 2400
 const COPIED = 'Kopiert. Jetzt bei Claude einfügen.'
@@ -18,6 +19,7 @@ const TOOL_KEYS: Record<string, Tool> = { p: 'pen', b: 'pen', e: 'eraser', t: 't
 
 type Toast = { id: number; text: string }
 type Preview = { image: HTMLCanvasElement; fallback: boolean }
+type Menu = { at: Point; item: Item | null }
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
@@ -63,7 +65,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [camera, setCamera] = useState(START_CAMERA)
   const [toast, setToast] = useState<Toast | null>(null)
-  const [menu, setMenu] = useState<Point | null>(null)
+  const [menu, setMenu] = useState<Menu | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const selecting = tool === 'select'
   const overlayOpen = menu !== null || preview !== null
@@ -212,6 +214,20 @@ export function App() {
     if (TOOL_KEYS[key]) pickTool(TOOL_KEYS[key])
   })
 
+  const openMenu = (at: Point, item: Item | null) => setMenu({ at, item })
+
+  const orderEntry = (item: Item, label: string, to: Order): MenuEntry => ({
+    label,
+    disabled: !canReorder(history.items, item, to),
+    run: () => dispatch({ type: 'reorder', item, to }),
+  })
+
+  const itemEntries = (item: Item): MenuEntry[] => [
+    orderEntry(item, 'In den Vordergrund', 'front'),
+    orderEntry(item, 'In den Hintergrund', 'back'),
+    { label: 'Löschen', run: () => dispatch({ type: 'replace', old: item, next: null }) },
+  ]
+
   const menuEntries: MenuEntry[] = [
     { label: 'Bereich kopieren', hint: '⌘S', run: () => pickTool('select') },
     { label: 'Alles kopieren', hint: '⌘C', run: copyAll },
@@ -232,7 +248,7 @@ export function App() {
         onCamera={setCamera}
         dispatch={dispatch}
         onCopyRegion={copyRegion}
-        onMenu={setMenu}
+        onMenu={openMenu}
       />
       <TopBar
         theme={theme}
@@ -259,7 +275,13 @@ export function App() {
         onSize={setSizeIndex}
         onImage={pickImage}
       />
-      {menu && <ContextMenu at={menu} entries={menuEntries} onClose={() => setMenu(null)} />}
+      {menu && (
+        <ContextMenu
+          at={menu.at}
+          groups={menu.item ? [itemEntries(menu.item), menuEntries] : [menuEntries]}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {preview && (
         <CopyPreview
           image={preview.image}

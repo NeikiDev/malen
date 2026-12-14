@@ -6,6 +6,7 @@ import type { Draft, EraserDraft } from './drafts'
 import { erasesAny, moveItemTo } from './erasers'
 import type { HistoryAction } from './history'
 import { createLayer, paintBoard } from './layers'
+import { useLongPress } from './longPress'
 import type { Overlay } from './layers'
 import { LINE_HEIGHT, contains, itemBounds, textBounds } from './render'
 import { PALETTE, TEXT_SIZES } from './theme'
@@ -46,7 +47,7 @@ type Props = {
   onCamera: (camera: Camera) => void
   dispatch: Dispatch<HistoryAction>
   onCopyRegion: (region: Rect) => void
-  onMenu: (at: Point) => void
+  onMenu: (at: Point, item: Item | null) => void
 }
 
 function screenPoint(event: { clientX: number; clientY: number }): Point {
@@ -239,6 +240,16 @@ export function Board(props: Props) {
     scheduleDraw()
   }
 
+  const openMenu = (at: Point) => {
+    longPress.cancel()
+    pointers.current.clear()
+    lastTap.current = null
+    cancelPress()
+    onMenu(at, findMovableAt(items, toWorld(cameraRef.current, at)))
+  }
+
+  const longPress = useLongPress(TAP_SLOP, openMenu)
+
   const openEditor = (world: Point) => {
     const hit = findTextAt(items, world)
     if (hit) {
@@ -396,6 +407,7 @@ export function Board(props: Props) {
     }
     pointers.current.set(event.pointerId, at)
     if (pointers.current.size === 2) {
+      longPress.cancel()
       cancelPress()
       pinch.current = pinchState(pointers.current)
       return
@@ -404,6 +416,7 @@ export function Board(props: Props) {
     if (isEditing) editorRef.current?.blur()
     press.current = { start: at, moved: false, closedEditor: isEditing }
     beginTool(at)
+    longPress.begin(at, event.pointerType)
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -418,6 +431,7 @@ export function Board(props: Props) {
       return
     }
     pointers.current.set(event.pointerId, at)
+    longPress.track(at)
     if (pinch.current) {
       updatePinch()
       return
@@ -435,6 +449,7 @@ export function Board(props: Props) {
       panFrom.current = null
       return
     }
+    longPress.cancel()
     if (!pointers.current.delete(event.pointerId)) return
     if (pinch.current) {
       if (pointers.current.size === 0) pinch.current = null
@@ -446,6 +461,7 @@ export function Board(props: Props) {
   }
 
   const handlePointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    longPress.cancel()
     pointers.current.delete(event.pointerId)
     panFrom.current = null
     if (pointers.current.size === 0) pinch.current = null
@@ -454,9 +470,7 @@ export function Board(props: Props) {
 
   const handleContextMenu = (event: React.MouseEvent) => {
     event.preventDefault()
-    pointers.current.clear()
-    cancelPress()
-    onMenu(screenPoint(event))
+    openMenu(screenPoint(event))
   }
 
   const handleEditorKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {

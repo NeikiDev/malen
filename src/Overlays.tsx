@@ -5,6 +5,9 @@ import type { Point } from './types'
 
 const MENU_WIDTH = 230
 const MENU_ROW = 40
+const MENU_SEPARATOR = 9
+const MENU_PADDING = 20
+const MENU_MARGIN = 8
 const MENU_KEYS: Record<string, FocusMove> = {
   ArrowDown: 'next',
   ArrowUp: 'previous',
@@ -13,13 +16,57 @@ const MENU_KEYS: Record<string, FocusMove> = {
 }
 const DIALOG_KEYS: Record<string, FocusMove> = {}
 
-export type MenuEntry = { label: string; hint?: string; run: () => void }
+export type MenuEntry = { label: string; hint?: string; disabled?: boolean; run: () => void }
 
-type MenuProps = { at: Point; entries: MenuEntry[]; onClose: () => void }
+type MenuProps = { at: Point; groups: MenuEntry[][]; onClose: () => void }
 
-export function ContextMenu({ at, entries, onClose }: MenuProps) {
-  const left = Math.min(at.x, window.innerWidth - MENU_WIDTH - 8)
-  const top = Math.min(at.y, window.innerHeight - entries.length * MENU_ROW - 20)
+type EntryProps = { entry: MenuEntry; onClose: () => void }
+
+type GroupProps = { group: MenuEntry[]; first: boolean; onClose: () => void }
+
+function menuHeight(groups: MenuEntry[][]): number {
+  const rows = groups.reduce((count, group) => count + group.length, 0)
+  return rows * MENU_ROW + (groups.length - 1) * MENU_SEPARATOR + MENU_PADDING
+}
+
+function menuPosition(at: Point, groups: MenuEntry[][]): Point {
+  const x = Math.min(at.x, window.innerWidth - MENU_WIDTH - MENU_MARGIN)
+  const y = Math.min(at.y, window.innerHeight - menuHeight(groups))
+  return { x: Math.max(MENU_MARGIN, x), y: Math.max(MENU_MARGIN, y) }
+}
+
+function MenuItem({ entry, onClose }: EntryProps) {
+  return (
+    <li role="none">
+      <button
+        type="button"
+        role="menuitem"
+        disabled={entry.disabled}
+        onClick={() => {
+          onClose()
+          entry.run()
+        }}
+      >
+        <span>{entry.label}</span>
+        {entry.hint && <kbd>{entry.hint}</kbd>}
+      </button>
+    </li>
+  )
+}
+
+function MenuGroup({ group, first, onClose }: GroupProps) {
+  return (
+    <>
+      {!first && <li role="separator" className="menu-separator" />}
+      {group.map((entry) => (
+        <MenuItem key={entry.label} entry={entry} onClose={onClose} />
+      ))}
+    </>
+  )
+}
+
+export function ContextMenu({ at, groups, onClose }: MenuProps) {
+  const position = menuPosition(at, groups)
   const scope = useFocusScope<HTMLUListElement>(MENU_KEYS)
   return (
     <div
@@ -34,24 +81,12 @@ export function ContextMenu({ at, entries, onClose }: MenuProps) {
         ref={scope.ref}
         className="menu"
         role="menu"
-        style={{ left, top, width: MENU_WIDTH }}
+        style={{ left: position.x, top: position.y, width: MENU_WIDTH }}
         onKeyDown={scope.onKeyDown}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        {entries.map((entry) => (
-          <li key={entry.label} role="none">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onClose()
-                entry.run()
-              }}
-            >
-              <span>{entry.label}</span>
-              {entry.hint && <kbd>{entry.hint}</kbd>}
-            </button>
-          </li>
+        {groups.map((group, index) => (
+          <MenuGroup key={group[0].label} group={group} first={index === 0} onClose={onClose} />
         ))}
       </ul>
     </div>
@@ -139,6 +174,7 @@ const LEGEND = [
   { keys: [MOD_KEY, 'Z'], label: 'Rückgängig' },
   { keys: ['⇧', MOD_KEY, 'Z'], label: 'Wiederholen' },
   { keys: ['Doppelklick'], label: 'Text' },
+  { keys: ['Rechtsklick'], label: 'Menü' },
   { keys: ['Esc'], label: 'Abbrechen' },
 ]
 

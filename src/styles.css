@@ -308,8 +308,19 @@ button:focus-visible {
   text-align: left;
 }
 
-.menu button:hover {
+.menu button:hover:not(:disabled) {
   background: var(--hover);
+}
+
+.menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--panel-border);
 }
 
 .menu kbd {

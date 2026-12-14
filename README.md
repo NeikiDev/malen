@@ -21,7 +21,8 @@ Die Seite lässt sich auf dem Handy zum Home-Bildschirm hinzufügen und startet 
 | Bereich kopieren | Cmd/Strg + S, dann Bereich aufziehen | Knopf Kopieren, dann Bereich aufziehen |
 | Alles kopieren | Cmd/Strg + C | Kopieren, dann Alles kopieren |
 | Teilen (zum Beispiel an die Claude App) | Knopf Teilen, falls das Kopieren nicht klappt und der Browser Teilen kann | Kopieren, Bereich aufziehen, dann Teilen |
-| Menü | Rechtsklick | |
+| Menü | Rechtsklick | Lange drücken |
+| Bild oder Text nach vorn, nach hinten, löschen | Rechtsklick auf Bild oder Text | Lange auf Bild oder Text drücken |
 | Rückgängig | Cmd/Strg + Z, mit Shift wiederholen | Knopf oben links |
 
 Weitere Tasten: `P` Stift, `E` Radierer, `T` Text, `A` Pfeil, `R` Rechteck, `Esc` abbrechen.
