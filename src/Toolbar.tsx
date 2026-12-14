@@ -1,0 +1,143 @@
+import type { ReactNode } from 'react'
+import {
+  AreaIcon,
+  EraserIcon,
+  MoonIcon,
+  PenIcon,
+  RedoIcon,
+  SunIcon,
+  TextIcon,
+  TrashIcon,
+  UndoIcon,
+} from './icons'
+import { COLOR_IDS, COLOR_NAMES, PALETTE, STROKE_WIDTHS } from './theme'
+import type { ColorId, Theme, Tool } from './types'
+
+const SIZE_NAMES = ['Dünn', 'Mittel', 'Dick']
+const SIZE_DOTS = [6, 10, 16]
+
+type ButtonProps = {
+  label: string
+  onClick: () => void
+  active?: boolean
+  disabled?: boolean
+  children: ReactNode
+}
+
+function IconButton({ label, onClick, active, disabled, children }: ButtonProps) {
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  )
+}
+
+type TopBarProps = {
+  theme: Theme
+  selecting: boolean
+  canUndo: boolean
+  canRedo: boolean
+  canClear: boolean
+  onUndo: () => void
+  onRedo: () => void
+  onClear: () => void
+  onToggleTheme: () => void
+  onToggleSelect: () => void
+}
+
+export function TopBar(props: TopBarProps) {
+  return (
+    <header className="top-bar">
+      <div className="panel">
+        <IconButton label="Rückgängig (⌘Z)" onClick={props.onUndo} disabled={!props.canUndo}>
+          <UndoIcon />
+        </IconButton>
+        <IconButton label="Wiederholen (⇧⌘Z)" onClick={props.onRedo} disabled={!props.canRedo}>
+          <RedoIcon />
+        </IconButton>
+        <IconButton label="Alles löschen" onClick={props.onClear} disabled={!props.canClear}>
+          <TrashIcon />
+        </IconButton>
+      </div>
+      <div className="panel">
+        <IconButton
+          label={props.theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus'}
+          onClick={props.onToggleTheme}
+        >
+          {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+        </IconButton>
+        <button
+          type="button"
+          className="copy-button"
+          title="Bereich kopieren (⌘S)"
+          aria-pressed={props.selecting}
+          onClick={props.onToggleSelect}
+        >
+          <AreaIcon />
+          <span>Kopieren</span>
+        </button>
+      </div>
+    </header>
+  )
+}
+
+type DockProps = {
+  theme: Theme
+  tool: Tool
+  color: ColorId
+  sizeIndex: number
+  onTool: (tool: Tool) => void
+  onColor: (color: ColorId) => void
+  onSize: (index: number) => void
+}
+
+export function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize }: DockProps) {
+  return (
+    <footer className="dock">
+      <div className="panel">
+        <IconButton label="Stift (P)" active={tool === 'pen'} onClick={() => onTool('pen')}>
+          <PenIcon />
+        </IconButton>
+        <IconButton label="Radierer (E)" active={tool === 'eraser'} onClick={() => onTool('eraser')}>
+          <EraserIcon />
+        </IconButton>
+        <IconButton label="Text (T oder Doppelklick)" active={tool === 'text'} onClick={() => onTool('text')}>
+          <TextIcon />
+        </IconButton>
+        <span className="divider" />
+        {STROKE_WIDTHS.map((width, index) => (
+          <IconButton
+            key={width}
+            label={SIZE_NAMES[index]}
+            active={sizeIndex === index}
+            onClick={() => onSize(index)}
+          >
+            <span className="size-dot" style={{ width: SIZE_DOTS[index], height: SIZE_DOTS[index] }} />
+          </IconButton>
+        ))}
+      </div>
+      <div className="panel">
+        {COLOR_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className="swatch"
+            title={COLOR_NAMES[id]}
+            aria-label={COLOR_NAMES[id]}
+            aria-pressed={color === id}
+            style={{ background: PALETTE[theme][id] }}
+            onClick={() => onColor(id)}
+          />
+        ))}
+      </div>
+    </footer>
+  )
+}

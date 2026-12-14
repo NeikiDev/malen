@@ -1,0 +1,436 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from 'react'
+import { panBy, toScreen, toWorld, zoomAt } from './camera'
+import type { HistoryAction } from './history'
+import { LINE_HEIGHT, contains, drawItems, textBounds } from './render'
+import { ERASER_FACTOR, PALETTE, STROKE_WIDTHS, TEXT_SIZES } from './theme'
+import type { Camera, ColorId, Item, Point, Rect, Stroke, TextItem, Theme, Tool } from './types'
+
+const TAP_SLOP = 6
+const DOUBLE_TAP_MS = 380
+const DOUBLE_TAP_DISTANCE = 28
+const MIN_SELECTION = 8
+const GRID = 24
+
+type Editor = {
+  x: number
+  y: number
+  text: string
+  color: ColorId
+  size: number
+  original: TextItem | null
+}
+
+type Press = { start: Point; moved: boolean; closedEditor: boolean }
+type Tap = { time: number; at: Point; addedDot: boolean }
+type Pinch = { distance: number; center: Point }
+type Selection = { from: Point; to: Point }
+type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number }
+
+type Props = {
+  items: Item[]
+  theme: Theme
+  tool: Tool
+  color: ColorId
+  sizeIndex: number
+  camera: Camera
+  onCamera: (camera: Camera) => void
+  dispatch: Dispatch<HistoryAction>
+  onCopyRegion: (region: Rect) => void
+  onMenu: (at: Point) => void
+}
+
+function screenPoint(event: { clientX: number; clientY: number }): Point {
+  return { x: event.clientX, y: event.clientY }
+}
+
+function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+function pinchState(pointers: Map<number, Point>): Pinch {
+  const [a, b] = [...pointers.values()]
+  return {
+    distance: Math.max(1, distance(a, b)),
+    center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+  }
+}
+
+function isDoubleTap(previous: Tap, at: Point): boolean {
+  const recent = performance.now() - previous.time < DOUBLE_TAP_MS
+  return recent && distance(previous.at, at) < DOUBLE_TAP_DISTANCE
+}
+
+function selectionRect(selection: Selection): Rect {
+  return {
+    x: Math.min(selection.from.x, selection.to.x),
+    y: Math.min(selection.from.y, selection.to.y),
+    w: Math.abs(selection.to.x - selection.from.x),
+    h: Math.abs(selection.to.y - selection.from.y),
+  }
+}
+
+function findTextAt(items: Item[], at: Point): TextItem | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]
+    if (item.kind === 'text' && contains(textBounds(item), at.x, at.y)) return item
+  }
+  return null
+}
+
+function gridStyle(camera: Camera): CSSProperties {
+  let step = GRID * camera.zoom
+  while (step < 16) step *= 2
+  return {
+    backgroundSize: `${step}px ${step}px`,
+    backgroundPosition: `${-camera.x * camera.zoom}px ${-camera.y * camera.zoom}px`,
+  }
+}
+
+function editorStyle(editor: Editor, camera: Camera, theme: Theme): CSSProperties {
+  const position = toScreen(camera, editor)
+  const box = textBounds(editor)
+  return {
+    left: position.x,
+    top: position.y,
+    width: (box.w + editor.size) * camera.zoom,
+    height: box.h * camera.zoom,
+    fontSize: editor.size * camera.zoom,
+    lineHeight: LINE_HEIGHT,
+    color: PALETTE[theme][editor.color],
+  }
+}
+
+export function Board(props: Props) {
+  const { items, theme, tool, color, sizeIndex, camera, onCamera, dispatch, onCopyRegion, onMenu } = props
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const editorRef = useRef<HTMLTextAreaElement>(null)
+  const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight })
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const draft = useRef<Stroke | null>(null)
+  const press = useRef<Press | null>(null)
+  const lastTap = useRef<Tap | null>(null)
+  const pinch = useRef<Pinch | null>(null)
+  const panFrom = useRef<Point | null>(null)
+  const frame = useRef(0)
+  const cameraRef = useRef(camera)
+  const pixelRatio = window.devicePixelRatio || 1
+  const isEditing = editor !== null
+
+  cameraRef.current = camera
+
+  const draw = () => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const scale = pixelRatio * camera.zoom
+    const visible = editor?.original ? items.filter((item) => item !== editor.original) : items
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale)
+    drawItems(ctx, draft.current ? [...visible, draft.current] : visible, theme)
+  }
+  const drawRef = useRef(draw)
+  drawRef.current = draw
+
+  const scheduleDraw = () => {
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => drawRef.current())
+  }
+
+  const moveCamera = (next: Camera) => {
+    cameraRef.current = next
+    onCamera(next)
+  }
+  const moveCameraRef = useRef(moveCamera)
+  moveCameraRef.current = moveCamera
+
+  useLayoutEffect(() => {
+    drawRef.current()
+  })
+
+  useLayoutEffect(() => {
+    const field = editorRef.current
+    if (!isEditing || !field) return
+    field.focus()
+    field.setSelectionRange(field.value.length, field.value.length)
+  }, [isEditing])
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight })
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    let lastScale = 1
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const current = cameraRef.current
+      const zooming = event.ctrlKey || event.metaKey
+      const next = zooming
+        ? zoomAt(current, screenPoint(event), Math.exp(-event.deltaY * 0.01))
+        : panBy(current, event.deltaX, event.deltaY)
+      moveCameraRef.current(next)
+    }
+    const onGestureStart = (event: Event) => {
+      event.preventDefault()
+      lastScale = 1
+    }
+    const onGestureChange = (event: Event) => {
+      event.preventDefault()
+      if (pointers.current.size) return
+      const gesture = event as SafariGestureEvent
+      moveCameraRef.current(zoomAt(cameraRef.current, screenPoint(gesture), gesture.scale / lastScale))
+      lastScale = gesture.scale
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    canvas.addEventListener('gesturestart', onGestureStart)
+    canvas.addEventListener('gesturechange', onGestureChange)
+    return () => {
+      canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('gesturestart', onGestureStart)
+      canvas.removeEventListener('gesturechange', onGestureChange)
+    }
+  }, [])
+
+  const cancelPress = () => {
+    draft.current = null
+    press.current = null
+    setSelection(null)
+    scheduleDraw()
+  }
+
+  const openEditor = (world: Point) => {
+    const hit = findTextAt(items, world)
+    if (hit) {
+      setEditor({ x: hit.x, y: hit.y, text: hit.text, color: hit.color, size: hit.size, original: hit })
+      return
+    }
+    const size = TEXT_SIZES[sizeIndex]
+    setEditor({ x: world.x, y: world.y - (size * LINE_HEIGHT) / 2, text: '', color, size, original: null })
+  }
+
+  const commitEditor = () => {
+    if (!editor) return
+    setEditor(null)
+    const text = editor.text.trimEnd()
+    const next: TextItem | null = text.trim()
+      ? { kind: 'text', x: editor.x, y: editor.y, text, color: editor.color, size: editor.size }
+      : null
+    if (!editor.original) {
+      if (next) dispatch({ type: 'add', item: next })
+      return
+    }
+    if (next?.text !== editor.original.text) dispatch({ type: 'replace', old: editor.original, next })
+  }
+
+  const beginTool = (at: Point) => {
+    if (tool === 'select') setSelection({ from: at, to: at })
+    if (tool !== 'pen' && tool !== 'eraser') return
+    const erase = tool === 'eraser'
+    draft.current = {
+      kind: 'stroke',
+      points: [toWorld(cameraRef.current, at)],
+      color,
+      width: STROKE_WIDTHS[sizeIndex] * (erase ? ERASER_FACTOR : 1),
+      erase,
+    }
+    scheduleDraw()
+  }
+
+  const extendDraft = (event: ReactPointerEvent) => {
+    const stroke = draft.current
+    if (!stroke) return
+    const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? []
+    const samples = coalesced.length ? coalesced : [event.nativeEvent]
+    for (const sample of samples) {
+      stroke.points.push(toWorld(cameraRef.current, screenPoint(sample)))
+    }
+    scheduleDraw()
+  }
+
+  const updatePinch = () => {
+    const previous = pinch.current
+    if (!previous || pointers.current.size < 2) return
+    const next = pinchState(pointers.current)
+    const panned = panBy(
+      cameraRef.current,
+      previous.center.x - next.center.x,
+      previous.center.y - next.center.y,
+    )
+    moveCamera(zoomAt(panned, next.center, next.distance / previous.distance))
+    pinch.current = next
+  }
+
+  const finishSelection = (from: Point, to: Point) => {
+    setSelection(null)
+    const rect = selectionRect({ from, to })
+    if (rect.w < MIN_SELECTION || rect.h < MIN_SELECTION) return
+    const origin = toWorld(cameraRef.current, rect)
+    const zoom = cameraRef.current.zoom
+    onCopyRegion({ x: origin.x, y: origin.y, w: rect.w / zoom, h: rect.h / zoom })
+  }
+
+  const finishStroke = (current: Press, isTap: boolean): boolean => {
+    const stroke = draft.current
+    draft.current = null
+    if (!stroke) return false
+    if (isTap && current.closedEditor) {
+      scheduleDraw()
+      return false
+    }
+    dispatch({ type: 'add', item: stroke })
+    return isTap
+  }
+
+  const finishTool = (current: Press, at: Point, isTap: boolean): boolean => {
+    if (tool === 'text') {
+      if (isTap) openEditor(toWorld(cameraRef.current, at))
+      return false
+    }
+    if (tool === 'select') {
+      finishSelection(current.start, at)
+      return false
+    }
+    return finishStroke(current, isTap)
+  }
+
+  const openFromDoubleTap = (previous: Tap, at: Point) => {
+    draft.current = null
+    setSelection(null)
+    if (previous.addedDot) dispatch({ type: 'drop' })
+    openEditor(toWorld(cameraRef.current, at))
+  }
+
+  const finishPress = (current: Press, at: Point) => {
+    const isTap = !current.moved
+    const previous = lastTap.current
+    lastTap.current = null
+    if (isTap && previous && isDoubleTap(previous, at)) {
+      openFromDoubleTap(previous, at)
+      return
+    }
+    const addedDot = finishTool(current, at, isTap)
+    if (isTap) lastTap.current = { time: performance.now(), at, addedDot }
+  }
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (event.button === 2) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const at = screenPoint(event)
+    if (event.button === 1) {
+      panFrom.current = at
+      return
+    }
+    pointers.current.set(event.pointerId, at)
+    if (pointers.current.size === 2) {
+      cancelPress()
+      pinch.current = pinchState(pointers.current)
+      return
+    }
+    if (pointers.current.size > 2) return
+    if (isEditing) editorRef.current?.blur()
+    press.current = { start: at, moved: false, closedEditor: isEditing }
+    beginTool(at)
+  }
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const at = screenPoint(event)
+    if (panFrom.current) {
+      moveCamera(panBy(cameraRef.current, panFrom.current.x - at.x, panFrom.current.y - at.y))
+      panFrom.current = at
+      return
+    }
+    if (!pointers.current.has(event.pointerId)) return
+    pointers.current.set(event.pointerId, at)
+    if (pinch.current) {
+      updatePinch()
+      return
+    }
+    const current = press.current
+    if (!current) return
+    if (distance(at, current.start) > TAP_SLOP) current.moved = true
+    setSelection((active) => active && { from: active.from, to: at })
+    extendDraft(event)
+  }
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (event.button === 1) {
+      panFrom.current = null
+      return
+    }
+    if (!pointers.current.delete(event.pointerId)) return
+    if (pinch.current) {
+      if (pointers.current.size === 0) pinch.current = null
+      return
+    }
+    const current = press.current
+    press.current = null
+    if (current) finishPress(current, screenPoint(event))
+  }
+
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    pointers.current.delete(event.pointerId)
+    panFrom.current = null
+    if (pointers.current.size === 0) pinch.current = null
+    cancelPress()
+  }
+
+  const handleContextMenu = (event: React.MouseEvent) => {
+    event.preventDefault()
+    pointers.current.clear()
+    cancelPress()
+    onMenu(screenPoint(event))
+  }
+
+  const handleEditorKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    event.stopPropagation()
+    const done = event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)
+    if (!done) return
+    event.preventDefault()
+    event.currentTarget.blur()
+  }
+
+  const marquee = selection && selectionRect(selection)
+
+  return (
+    <div className="board" data-tool={tool} style={gridStyle(camera)}>
+      <canvas
+        ref={canvasRef}
+        width={Math.round(viewport.w * pixelRatio)}
+        height={Math.round(viewport.h * pixelRatio)}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onContextMenu={handleContextMenu}
+      />
+      {marquee && (
+        <div
+          className="marquee"
+          style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+        />
+      )}
+      {editor && (
+        <textarea
+          ref={editorRef}
+          className="text-editor"
+          style={editorStyle(editor, camera, theme)}
+          value={editor.text}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          aria-label="Text"
+          onChange={(event) => setEditor({ ...editor, text: event.target.value })}
+          onKeyDown={handleEditorKey}
+          onBlur={commitEditor}
+        />
+      )}
+    </div>
+  )
+}
