@@ -10,6 +10,7 @@ Alles läuft im Browser. Es gibt keinen Server, kein Konto und keinen Speicher: 
 |---|---|---|
 | Malen | Ziehen | Mit einem Finger ziehen |
 | Text | Doppelklick, oder Werkzeug Text | Doppeltipp, oder Werkzeug Text |
+| Text verschieben | Werkzeug Text, dann Text ziehen | Werkzeug Text, dann Text ziehen |
 | Blatt verschieben | Scrollen (zwei Finger), mittlere Maustaste | Zwei Finger ziehen |
 | Zoomen | Pinch, oder Cmd/Strg + Scrollen | Pinch |
 | Bereich kopieren | Cmd/Strg + S, dann Bereich aufziehen | Knopf Kopieren, dann Bereich aufziehen |

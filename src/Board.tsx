@@ -25,6 +25,7 @@ type Press = { start: Point; moved: boolean; closedEditor: boolean }
 type Tap = { time: number; at: Point; addedDot: boolean }
 type Pinch = { distance: number; center: Point }
 type Selection = { from: Point; to: Point }
+type Moving = { original: TextItem; grab: Point; moved: TextItem }
 type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number }
 
 type Props = {
@@ -78,6 +79,12 @@ function findTextAt(items: Item[], at: Point): TextItem | null {
   return null
 }
 
+function layerItems(items: Item[], hidden: (Item | null | undefined)[], extra: (Item | null | undefined)[]): Item[] {
+  const visible = items.filter((item) => !hidden.includes(item))
+  const added = extra.filter((item): item is Item => item != null)
+  return [...visible, ...added]
+}
+
 function gridStyle(camera: Camera): CSSProperties {
   let step = GRID * camera.zoom
   while (step < 16) step *= 2
@@ -110,6 +117,7 @@ export function Board(props: Props) {
   const [selection, setSelection] = useState<Selection | null>(null)
   const pointers = useRef(new Map<number, Point>())
   const draft = useRef<Stroke | null>(null)
+  const moving = useRef<Moving | null>(null)
   const press = useRef<Press | null>(null)
   const lastTap = useRef<Tap | null>(null)
   const pinch = useRef<Pinch | null>(null)
@@ -126,11 +134,12 @@ export function Board(props: Props) {
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const scale = pixelRatio * camera.zoom
-    const visible = editor?.original ? items.filter((item) => item !== editor.original) : items
+    const hidden = [editor?.original, moving.current?.original]
+    const extra = [moving.current?.moved, draft.current]
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale)
-    drawItems(ctx, draft.current ? [...visible, draft.current] : visible, theme)
+    drawItems(ctx, layerItems(items, hidden, extra), theme)
   }
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -200,6 +209,7 @@ export function Board(props: Props) {
 
   const cancelPress = () => {
     draft.current = null
+    moving.current = null
     press.current = null
     setSelection(null)
     scheduleDraw()
@@ -229,7 +239,28 @@ export function Board(props: Props) {
     if (next?.text !== editor.original.text) dispatch({ type: 'replace', old: editor.original, next })
   }
 
+  const startMove = (at: Point) => {
+    const world = toWorld(cameraRef.current, at)
+    const hit = findTextAt(items, world)
+    if (!hit) return
+    moving.current = { original: hit, grab: { x: world.x - hit.x, y: world.y - hit.y }, moved: hit }
+  }
+
+  const dragText = (at: Point) => {
+    const active = moving.current
+    if (!active) return
+    const world = toWorld(cameraRef.current, at)
+    active.moved = { ...active.original, x: world.x - active.grab.x, y: world.y - active.grab.y }
+    scheduleDraw()
+  }
+
+  const hoverCursor = (at: Point): string => {
+    if (tool !== 'text') return ''
+    return findTextAt(items, toWorld(cameraRef.current, at)) ? 'move' : ''
+  }
+
   const beginTool = (at: Point) => {
+    if (tool === 'text' && !isEditing) startMove(at)
     if (tool === 'select') setSelection({ from: at, to: at })
     if (tool !== 'pen' && tool !== 'eraser') return
     const erase = tool === 'eraser'
@@ -288,9 +319,19 @@ export function Board(props: Props) {
     return isTap
   }
 
+  const finishText = (at: Point, isTap: boolean) => {
+    const active = moving.current
+    moving.current = null
+    if (isTap) {
+      openEditor(toWorld(cameraRef.current, at))
+      return
+    }
+    if (active) dispatch({ type: 'replace', old: active.original, next: active.moved })
+  }
+
   const finishTool = (current: Press, at: Point, isTap: boolean): boolean => {
     if (tool === 'text') {
-      if (isTap) openEditor(toWorld(cameraRef.current, at))
+      finishText(at, isTap)
       return false
     }
     if (tool === 'select') {
@@ -302,6 +343,7 @@ export function Board(props: Props) {
 
   const openFromDoubleTap = (previous: Tap, at: Point) => {
     draft.current = null
+    moving.current = null
     setSelection(null)
     if (previous.addedDot) dispatch({ type: 'drop' })
     openEditor(toWorld(cameraRef.current, at))
@@ -346,7 +388,10 @@ export function Board(props: Props) {
       panFrom.current = at
       return
     }
-    if (!pointers.current.has(event.pointerId)) return
+    if (!pointers.current.has(event.pointerId)) {
+      event.currentTarget.style.cursor = hoverCursor(at)
+      return
+    }
     pointers.current.set(event.pointerId, at)
     if (pinch.current) {
       updatePinch()
@@ -357,6 +402,7 @@ export function Board(props: Props) {
     if (distance(at, current.start) > TAP_SLOP) current.moved = true
     setSelection((active) => active && { from: active.from, to: at })
     extendDraft(event)
+    dragText(at)
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
