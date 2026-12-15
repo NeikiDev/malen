@@ -1,5 +1,5 @@
 import { eraseItems } from './erasers'
-import type { EraserPath, Item } from './types'
+import type { Eraser, Item } from './types'
 
 export type History = {
   items: Item[]
@@ -13,7 +13,7 @@ export type HistoryAction =
   | { type: 'add'; item: Item }
   | { type: 'replace'; old: Item; next: Item | null }
   | { type: 'reorder'; item: Item; to: Order }
-  | { type: 'erase'; path: EraserPath }
+  | { type: 'erase'; eraser: Eraser }
   | { type: 'clear' }
   | { type: 'drop' }
   | { type: 'undo' }
@@ -52,8 +52,8 @@ function reorder(state: History, item: Item, to: Order): History {
   return commit(state, moveToEdge(state.items, item, to))
 }
 
-function erase(state: History, path: EraserPath): History {
-  const items = eraseItems(state.items, path)
+function erase(state: History, eraser: Eraser): History {
+  const items = eraseItems(state.items, eraser)
   return items ? commit(state, items) : state
 }
 
@@ -82,7 +82,7 @@ export function historyReducer(state: History, action: HistoryAction): History {
     case 'reorder':
       return reorder(state, action.item, action.to)
     case 'erase':
-      return erase(state, action.path)
+      return erase(state, action.eraser)
     case 'clear':
       return state.items.length ? commit(state, []) : state
     case 'drop':

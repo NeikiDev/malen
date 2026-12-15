@@ -173,6 +173,8 @@ const LEGEND = [
   { keys: [MOD_KEY, 'V'], label: 'Bild einfügen' },
   { keys: [MOD_KEY, 'Z'], label: 'Rückgängig' },
   { keys: ['⇧', MOD_KEY, 'Z'], label: 'Wiederholen' },
+  { keys: ['+', '−', '0'], label: 'Zoom' },
+  { keys: [MOD_KEY, 'Scrollen'], label: 'Zoom stufenlos' },
   { keys: ['Doppelklick'], label: 'Text' },
   { keys: ['Rechtsklick'], label: 'Menü' },
   { keys: ['Esc'], label: 'Abbrechen' },

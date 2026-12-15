@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { Board } from './Board'
-import { START_CAMERA } from './camera'
+import { START_CAMERA, viewportCenter, zoomAt, zoomTo } from './camera'
 import { canShareFiles, copyCanvas, downloadCanvas, preparePng, shareCanvas } from './clipboard'
+import { useStableHandler, useWindowEvent } from './events'
 import { EMPTY_HISTORY, canReorder, historyReducer } from './history'
 import type { Order } from './history'
 import { firstImageFile, loadImage, placeImage } from './images'
@@ -9,13 +10,15 @@ import { ContextMenu, CopyPreview, Legend, SelectHint, VersionTag } from './Over
 import type { MenuEntry } from './Overlays'
 import { contentBounds, renderRegion } from './render'
 import { applyTheme, initialTheme } from './theme'
-import { Dock, TopBar } from './Toolbar'
-import type { ColorId, Item, Point, Rect, Theme, Tool } from './types'
+import { Dock, TopBar, ZoomControl } from './Toolbar'
+import type { ColorId, EraserMode, Item, Point, Rect, Theme, Tool } from './types'
 
 const TOAST_MS = 2400
 const COPIED = 'Kopiert. Jetzt bei Claude einfügen.'
 const CAN_SHARE = canShareFiles()
 const TOOL_KEYS: Record<string, Tool> = { p: 'pen', b: 'pen', e: 'eraser', t: 'text', a: 'arrow', r: 'rect' }
+const ZOOM_STEP = 1.25
+const ZOOM_KEYS: Record<string, number> = { '+': ZOOM_STEP, '=': ZOOM_STEP, '-': 1 / ZOOM_STEP }
 
 type Toast = { id: number; text: string }
 type Preview = { image: HTMLCanvasElement; fallback: boolean }
@@ -42,26 +45,13 @@ function prefersShareSheet(): boolean {
   return CAN_SHARE && window.matchMedia('(pointer: coarse)').matches
 }
 
-function useStableHandler<A extends unknown[]>(handler: (...args: A) => void): (...args: A) => void {
-  const latest = useRef(handler)
-  latest.current = handler
-  return useCallback((...args: A) => latest.current(...args), [])
-}
-
-function useWindowEvent<K extends keyof WindowEventMap>(type: K, handler: (event: WindowEventMap[K]) => void) {
-  const listener = useStableHandler(handler)
-  useEffect(() => {
-    window.addEventListener(type, listener)
-    return () => window.removeEventListener(type, listener)
-  }, [type, listener])
-}
-
 export function App() {
   const [history, dispatch] = useReducer(historyReducer, EMPTY_HISTORY)
   const [tool, setTool] = useState<Tool>('pen')
   const [drawTool, setDrawTool] = useState<Tool>('pen')
   const [color, setColor] = useState<ColorId>('ink')
   const [sizeIndex, setSizeIndex] = useState(1)
+  const [eraserMode, setEraserMode] = useState<EraserMode>('stroke')
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [camera, setCamera] = useState(START_CAMERA)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -92,6 +82,10 @@ export function App() {
   const clear = useStableHandler(() => dispatch({ type: 'clear' }))
   const toggleTheme = useStableHandler(() => setTheme(theme === 'dark' ? 'light' : 'dark'))
   const toggleSelect = useStableHandler(() => (selecting ? leaveSelect() : pickTool('select')))
+  const zoomBy = useStableHandler((factor: number) => setCamera((current) => zoomAt(current, viewportCenter(), factor)))
+  const zoomIn = useStableHandler(() => zoomBy(ZOOM_STEP))
+  const zoomOut = useStableHandler(() => zoomBy(1 / ZOOM_STEP))
+  const resetZoom = useStableHandler(() => setCamera((current) => zoomTo(current, viewportCenter(), 1)))
 
   const openPreview = (image: HTMLCanvasElement, fallback: boolean) => {
     if (CAN_SHARE) preparePng(image)
@@ -212,6 +206,8 @@ export function App() {
     }
     if (key === 'enter' && selecting) copyAll()
     if (TOOL_KEYS[key]) pickTool(TOOL_KEYS[key])
+    if (ZOOM_KEYS[key]) zoomBy(ZOOM_KEYS[key])
+    if (key === '0') resetZoom()
   })
 
   const openMenu = (at: Point, item: Item | null) => setMenu({ at, item })
@@ -244,6 +240,7 @@ export function App() {
         tool={tool}
         color={color}
         sizeIndex={sizeIndex}
+        eraserMode={eraserMode}
         camera={camera}
         onCamera={setCamera}
         dispatch={dispatch}
@@ -262,6 +259,7 @@ export function App() {
         onToggleTheme={toggleTheme}
         onToggleSelect={toggleSelect}
       />
+      <ZoomControl zoom={camera.zoom} onZoomIn={zoomIn} onZoomOut={zoomOut} onReset={resetZoom} />
       <Legend />
       <VersionTag />
       {selecting && <SelectHint onCopyAll={copyAll} onCancel={leaveSelect} />}
@@ -270,9 +268,11 @@ export function App() {
         tool={tool}
         color={color}
         sizeIndex={sizeIndex}
+        eraserMode={eraserMode}
         onTool={pickTool}
         onColor={setColor}
         onSize={setSizeIndex}
+        onEraserMode={setEraserMode}
         onImage={pickImage}
       />
       {menu && (

@@ -89,6 +89,11 @@ button:focus-visible {
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
 }
 
+.marquee.erase {
+  background: var(--hover);
+  box-shadow: none;
+}
+
 .text-editor {
   position: absolute;
   margin: 0;
@@ -226,6 +231,52 @@ button:focus-visible {
 .swatch[aria-pressed='true'] {
   outline: 2px solid var(--fg);
   outline-offset: 3px;
+}
+
+.mode-switch {
+  display: flex;
+  gap: 2px;
+}
+
+.mode-button {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-weight: 550;
+  transition: background-color 0.12s ease;
+}
+
+.mode-button:hover {
+  background: var(--hover);
+}
+
+.mode-button[aria-pressed='true'] {
+  background: var(--fg);
+  color: var(--paper);
+}
+
+.zoom-control {
+  position: fixed;
+  top: 50%;
+  right: max(12px, env(safe-area-inset-right));
+  flex-direction: column;
+  transform: translateY(-50%);
+}
+
+.zoom-level {
+  width: 40px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.zoom-level:hover {
+  background: var(--hover);
+  color: var(--fg);
 }
 
 .copy-button {
@@ -459,6 +510,10 @@ button:focus-visible {
 
   .dock .swatch {
     margin: 7px 4px;
+  }
+
+  .dock .mode-button {
+    padding: 0 10px;
   }
 }
 

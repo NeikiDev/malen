@@ -5,8 +5,10 @@ import {
   ArrowIcon,
   EraserIcon,
   ImageIcon,
+  MinusIcon,
   MoonIcon,
   PenIcon,
+  PlusIcon,
   RectIcon,
   RedoIcon,
   SunIcon,
@@ -14,11 +16,16 @@ import {
   TrashIcon,
   UndoIcon,
 } from './icons'
+import { MAX_ZOOM, MIN_ZOOM } from './camera'
 import { COLOR_IDS, COLOR_NAMES, PALETTE, STROKE_WIDTHS } from './theme'
-import type { ColorId, Theme, Tool } from './types'
+import type { ColorId, EraserMode, Theme, Tool } from './types'
 
 const SIZE_NAMES = ['Dünn', 'Mittel', 'Dick']
 const SIZE_DOTS = [6, 10, 16]
+const ERASER_MODES: { id: EraserMode; label: string; title: string }[] = [
+  { id: 'stroke', label: 'Strich', title: 'Entlang des Strichs radieren' },
+  { id: 'area', label: 'Bereich', title: 'Bereich aufziehen und radieren (mit Maus auch ⇧ + Ziehen)' },
+]
 
 type ButtonProps = {
   label: string
@@ -100,10 +107,50 @@ type DockProps = {
   tool: Tool
   color: ColorId
   sizeIndex: number
+  eraserMode: EraserMode
   onTool: (tool: Tool) => void
   onColor: (color: ColorId) => void
   onSize: (index: number) => void
+  onEraserMode: (mode: EraserMode) => void
   onImage: (file: File) => void
+}
+
+type SwatchProps = { theme: Theme; color: ColorId; onColor: (color: ColorId) => void }
+
+function ColorSwatches({ theme, color, onColor }: SwatchProps) {
+  return COLOR_IDS.map((id) => (
+    <button
+      key={id}
+      type="button"
+      className="swatch"
+      title={COLOR_NAMES[id]}
+      aria-label={COLOR_NAMES[id]}
+      aria-pressed={color === id}
+      style={{ background: PALETTE[theme][id] }}
+      onClick={() => onColor(id)}
+    />
+  ))
+}
+
+type ModeProps = { mode: EraserMode; onMode: (mode: EraserMode) => void }
+
+function EraserModeSwitch({ mode, onMode }: ModeProps) {
+  return (
+    <div className="mode-switch" role="group" aria-label="Radierer-Modus">
+      {ERASER_MODES.map((entry) => (
+        <button
+          key={entry.id}
+          type="button"
+          className="mode-button"
+          title={entry.title}
+          aria-pressed={mode === entry.id}
+          onClick={() => onMode(entry.id)}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 function ImagePicker({ onImage }: { onImage: (file: File) => void }) {
@@ -123,7 +170,8 @@ function ImagePicker({ onImage }: { onImage: (file: File) => void }) {
   )
 }
 
-export const Dock = memo(function Dock({ theme, tool, color, sizeIndex, onTool, onColor, onSize, onImage }: DockProps) {
+export const Dock = memo(function Dock(props: DockProps) {
+  const { theme, tool, color, sizeIndex, eraserMode, onTool, onColor, onSize, onEraserMode, onImage } = props
   return (
     <footer className="dock">
       <div className="panel">
@@ -157,19 +205,34 @@ export const Dock = memo(function Dock({ theme, tool, color, sizeIndex, onTool, 
           </IconButton>
         ))}
         <span className="divider" />
-        {COLOR_IDS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            className="swatch"
-            title={COLOR_NAMES[id]}
-            aria-label={COLOR_NAMES[id]}
-            aria-pressed={color === id}
-            style={{ background: PALETTE[theme][id] }}
-            onClick={() => onColor(id)}
-          />
-        ))}
+        {tool === 'eraser' ? (
+          <EraserModeSwitch mode={eraserMode} onMode={onEraserMode} />
+        ) : (
+          <ColorSwatches theme={theme} color={color} onColor={onColor} />
+        )}
       </div>
     </footer>
+  )
+})
+
+type ZoomProps = { zoom: number; onZoomIn: () => void; onZoomOut: () => void; onReset: () => void }
+
+function zoomLabel(zoom: number): string {
+  return `${Math.round(zoom * 100)}\u00a0%`
+}
+
+export const ZoomControl = memo(function ZoomControl({ zoom, onZoomIn, onZoomOut, onReset }: ZoomProps) {
+  return (
+    <div className="zoom-control panel">
+      <IconButton label="Vergrößern" onClick={onZoomIn} disabled={zoom >= MAX_ZOOM}>
+        <PlusIcon />
+      </IconButton>
+      <button type="button" className="zoom-level" title="Zoom zurücksetzen" aria-label="Zoom zurücksetzen" onClick={onReset}>
+        {zoomLabel(zoom)}
+      </button>
+      <IconButton label="Verkleinern" onClick={onZoomOut} disabled={zoom <= MIN_ZOOM}>
+        <MinusIcon />
+      </IconButton>
+    </div>
   )
 })

@@ -102,3 +102,15 @@ export const ImageIcon = () => (
     <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
   </Icon>
 )
+
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+)
+
+export const MinusIcon = () => (
+  <Icon>
+    <path d="M5 12h14" />
+  </Icon>
+)

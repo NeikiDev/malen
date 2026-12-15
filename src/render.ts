@@ -1,6 +1,6 @@
 import { shapePoints, traceShape } from './shapes'
 import { PALETTE, PAPER } from './theme'
-import type { EraserPath, ImageItem, Item, Point, Rect, ShapeItem, Stroke, TextItem, Theme } from './types'
+import type { Eraser, ImageItem, Item, Point, Rect, ShapeItem, Stroke, TextItem, Theme } from './types'
 
 const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif'
 const EXPORT_SCALE = 2
@@ -123,15 +123,22 @@ function tracePoints(ctx: CanvasRenderingContext2D, points: Point[]) {
   ctx.lineTo(last.x + 0.01, last.y)
 }
 
-function strokePath(ctx: CanvasRenderingContext2D, path: EraserPath, style: string) {
-  beginLine(ctx, path.width, style)
-  tracePoints(ctx, path.points)
+function strokePath(ctx: CanvasRenderingContext2D, line: Pick<Stroke, 'points' | 'width'>, style: string) {
+  beginLine(ctx, line.width, style)
+  tracePoints(ctx, line.points)
   ctx.stroke()
 }
 
-export function drawEraser(ctx: CanvasRenderingContext2D, path: EraserPath) {
+function cutEraser(ctx: CanvasRenderingContext2D, eraser: Eraser) {
+  if (eraser.kind === 'path') return strokePath(ctx, eraser, ERASER_STYLE)
+  const { x, y, w, h } = eraser.area
+  ctx.fillStyle = ERASER_STYLE
+  ctx.fillRect(x, y, w, h)
+}
+
+export function drawEraser(ctx: CanvasRenderingContext2D, eraser: Eraser) {
   ctx.globalCompositeOperation = 'destination-out'
-  strokePath(ctx, path, ERASER_STYLE)
+  cutEraser(ctx, eraser)
   ctx.globalCompositeOperation = 'source-over'
 }
 
@@ -231,7 +238,7 @@ function blit(ctx: CanvasRenderingContext2D, layer: CanvasRenderingContext2D, ar
   ctx.setTransform(matrix)
 }
 
-function drawErased(ctx: CanvasRenderingContext2D, item: Item, erasers: EraserPath[], theme: Theme) {
+function drawErased(ctx: CanvasRenderingContext2D, item: Item, erasers: Eraser[], theme: Theme) {
   const layer = scratch()
   if (!layer) return drawPlain(ctx, item, theme)
   const area = devicePixels(ctx, item)
@@ -239,7 +246,7 @@ function drawErased(ctx: CanvasRenderingContext2D, item: Item, erasers: EraserPa
   const matrix = ctx.getTransform()
   beginScratch(layer, area, matrix)
   drawPlain(layer, item, theme)
-  for (const path of erasers) drawEraser(layer, path)
+  for (const eraser of erasers) drawEraser(layer, eraser)
   layer.restore()
   blit(ctx, layer, area, matrix)
 }

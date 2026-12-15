@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from 'react'
-import { distance, panBy, toScreen, toWorld, zoomAt } from './camera'
+import { distance, panBy, toScreen, toWorld, toWorldRect, zoomAt } from './camera'
 import { extendDraftItem, newDraft } from './drafts'
 import type { Draft, EraserDraft } from './drafts'
 import { erasesAny, moveItemTo } from './erasers'
+import { useWindowEvent } from './events'
 import type { HistoryAction } from './history'
 import { createLayer, paintBoard } from './layers'
 import { useLongPress } from './longPress'
 import type { Overlay } from './layers'
 import { LINE_HEIGHT, contains, itemBounds, textBounds } from './render'
 import { PALETTE, TEXT_SIZES } from './theme'
-import type { Camera, ColorId, ImageItem, Item, Point, Rect, TextItem, Theme, Tool } from './types'
+import type { Camera, ColorId, EraserMode, ImageItem, Item, Point, Rect, TextItem, Theme, Tool } from './types'
 
 const TAP_SLOP = 6
 const DOUBLE_TAP_MS = 380
@@ -29,10 +30,11 @@ type Editor = {
   original: TextItem | null
 }
 
-type Press = { start: Point; moved: boolean; closedEditor: boolean }
+type Press = { start: Point; moved: boolean; closedEditor: boolean; area: boolean }
 type Tap = { time: number; at: Point; addedDot: boolean }
 type Pinch = { distance: number; center: Point }
-type Selection = { from: Point; to: Point }
+type Span = { from: Point; to: Point }
+type Selection = Span & { erase: boolean }
 type Movable = TextItem | ImageItem
 type Moving = { original: Movable; grab: Point; moved: Movable }
 type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number }
@@ -43,6 +45,7 @@ type Props = {
   tool: Tool
   color: ColorId
   sizeIndex: number
+  eraserMode: EraserMode
   camera: Camera
   onCamera: (camera: Camera) => void
   dispatch: Dispatch<HistoryAction>
@@ -67,13 +70,18 @@ function isDoubleTap(previous: Tap, at: Point): boolean {
   return recent && distance(previous.at, at) < DOUBLE_TAP_DISTANCE
 }
 
-function selectionRect(selection: Selection): Rect {
+function selectionRect(span: Span): Rect {
   return {
-    x: Math.min(selection.from.x, selection.to.x),
-    y: Math.min(selection.from.y, selection.to.y),
-    w: Math.abs(selection.to.x - selection.from.x),
-    h: Math.abs(selection.to.y - selection.from.y),
+    x: Math.min(span.from.x, span.to.x),
+    y: Math.min(span.from.y, span.to.y),
+    w: Math.abs(span.to.x - span.from.x),
+    h: Math.abs(span.to.y - span.from.y),
   }
+}
+
+function isAreaErase(tool: Tool, mode: EraserMode, event: ReactPointerEvent): boolean {
+  if (tool !== 'eraser') return false
+  return mode === 'area' || (event.shiftKey && event.pointerType === 'mouse')
 }
 
 function isText(item: Item): item is TextItem {
@@ -103,7 +111,7 @@ function findMovableAt(items: Item[], at: Point): Movable | null {
 function overlayOf(active: Moving | null, item: Draft | null): Overlay {
   const items: Item[] = []
   if (active) items.push(active.moved)
-  if (item?.kind === 'eraser') return { items, eraser: item }
+  if (item?.kind === 'eraser') return { items, eraser: { kind: 'path', points: item.points, width: item.width } }
   if (item) items.push(item)
   return { items, eraser: null }
 }
@@ -132,7 +140,7 @@ function editorStyle(editor: Editor, camera: Camera, theme: Theme): CSSPropertie
 }
 
 export function Board(props: Props) {
-  const { items, theme, tool, color, sizeIndex, camera, onCamera, dispatch, onCopyRegion, onMenu } = props
+  const { items, theme, tool, color, sizeIndex, eraserMode, camera, onCamera, dispatch, onCopyRegion, onMenu } = props
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight })
@@ -240,6 +248,12 @@ export function Board(props: Props) {
     scheduleDraw()
   }
 
+  useWindowEvent('keydown', (event) => {
+    if (event.key !== 'Escape' || !press.current) return
+    longPress.cancel()
+    cancelPress()
+  })
+
   const openMenu = (at: Point) => {
     longPress.cancel()
     pointers.current.clear()
@@ -295,9 +309,13 @@ export function Board(props: Props) {
     return findTextAt(items, toWorld(cameraRef.current, at)) ? 'move' : ''
   }
 
-  const beginTool = (at: Point) => {
+  const beginTool = (at: Point, area: boolean) => {
+    if (area) {
+      setSelection({ from: at, to: at, erase: true })
+      return
+    }
     if (tool === 'text' && !isEditing) startMove(at)
-    if (tool === 'select') setSelection({ from: at, to: at })
+    if (tool === 'select') setSelection({ from: at, to: at, erase: false })
     draft.current = newDraft(tool, toWorld(cameraRef.current, at), color, sizeIndex)
     scheduleDraw()
   }
@@ -330,16 +348,21 @@ export function Board(props: Props) {
     setSelection(null)
     const rect = selectionRect({ from, to })
     if (rect.w < MIN_SELECTION || rect.h < MIN_SELECTION) return
-    const origin = toWorld(cameraRef.current, rect)
-    const zoom = cameraRef.current.zoom
-    onCopyRegion({ x: origin.x, y: origin.y, w: rect.w / zoom, h: rect.h / zoom })
+    onCopyRegion(toWorldRect(cameraRef.current, rect))
+  }
+
+  const finishAreaErase = (from: Point, to: Point, isTap: boolean) => {
+    setSelection(null)
+    if (isTap) return
+    const area = toWorldRect(cameraRef.current, selectionRect({ from, to }))
+    dispatch({ type: 'erase', eraser: { kind: 'area', area } })
   }
 
   const finishEraser = (item: EraserDraft, isTap: boolean): boolean => {
-    const path = { points: item.points, width: item.width }
+    const eraser = { kind: 'path' as const, points: item.points, width: item.width }
     scheduleDraw()
-    dispatch({ type: 'erase', path })
-    return isTap && erasesAny(items, path)
+    dispatch({ type: 'erase', eraser })
+    return isTap && erasesAny(items, eraser)
   }
 
   const finishDraft = (current: Press, isTap: boolean): boolean => {
@@ -366,6 +389,10 @@ export function Board(props: Props) {
   }
 
   const finishTool = (current: Press, at: Point, isTap: boolean): boolean => {
+    if (current.area) {
+      finishAreaErase(current.start, at, isTap)
+      return false
+    }
     if (tool === 'text') {
       finishText(at, isTap)
       return false
@@ -414,8 +441,9 @@ export function Board(props: Props) {
     }
     if (pointers.current.size > 2) return
     if (isEditing) editorRef.current?.blur()
-    press.current = { start: at, moved: false, closedEditor: isEditing }
-    beginTool(at)
+    const area = isAreaErase(tool, eraserMode, event)
+    press.current = { start: at, moved: false, closedEditor: isEditing, area }
+    beginTool(at, area)
     longPress.begin(at, event.pointerType)
   }
 
@@ -439,7 +467,7 @@ export function Board(props: Props) {
     const current = press.current
     if (!current) return
     if (distance(at, current.start) > TAP_SLOP) current.moved = true
-    setSelection((active) => active && { from: active.from, to: at })
+    setSelection((active) => active && { ...active, to: at })
     extendDraft(event)
     dragItem(at)
   }
@@ -496,7 +524,7 @@ export function Board(props: Props) {
       />
       {marquee && (
         <div
-          className="marquee"
+          className={selection?.erase ? 'marquee erase' : 'marquee'}
           style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
         />
       )}

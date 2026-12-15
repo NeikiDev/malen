@@ -13,11 +13,12 @@ Die Seite lässt sich auf dem Handy zum Home-Bildschirm hinzufügen und startet 
 | Malen | Ziehen | Mit einem Finger ziehen |
 | Text | Doppelklick, oder Werkzeug Text | Doppeltipp, oder Werkzeug Text |
 | Gerade Linie | Shift halten beim Malen | |
+| Bereich radieren | Radierer, Schalter Bereich, dann aufziehen, oder Shift halten beim Radieren | Radierer, Schalter Bereich, dann aufziehen |
 | Pfeil, Rechteck | Werkzeug wählen, dann ziehen | Werkzeug wählen, dann ziehen |
 | Bild einfügen | Cmd/Strg + V, Datei aufs Blatt ziehen, oder Knopf Bild | Knopf Bild |
 | Text oder Bild verschieben | Werkzeug Text, dann ziehen | Werkzeug Text, dann ziehen |
 | Blatt verschieben | Scrollen (zwei Finger), mittlere Maustaste | Zwei Finger ziehen |
-| Zoomen | Pinch, oder Cmd/Strg + Scrollen | Pinch |
+| Zoomen | Knöpfe rechts, `+` / `-`, `0` für 100 %, Pinch, oder Cmd/Strg + Scrollen | Knöpfe rechts, oder Pinch |
 | Bereich kopieren | Cmd/Strg + S, dann Bereich aufziehen | Knopf Kopieren, dann Bereich aufziehen |
 | Alles kopieren | Cmd/Strg + C | Kopieren, dann Alles kopieren |
 | Teilen (zum Beispiel an die Claude App) | Knopf Teilen, falls das Kopieren nicht klappt und der Browser Teilen kann | Kopieren, Bereich aufziehen, dann Teilen |
@@ -25,7 +26,7 @@ Die Seite lässt sich auf dem Handy zum Home-Bildschirm hinzufügen und startet 
 | Bild oder Text nach vorn, nach hinten, löschen | Rechtsklick auf Bild oder Text | Lange auf Bild oder Text drücken |
 | Rückgängig | Cmd/Strg + Z, mit Shift wiederholen | Knopf oben links |
 
-Weitere Tasten: `P` Stift, `E` Radierer, `T` Text, `A` Pfeil, `R` Rechteck, `Esc` abbrechen.
+Weitere Tasten: `P` Stift, `E` Radierer, `T` Text, `A` Pfeil, `R` Rechteck, `+` / `-` Zoom, `0` Zoom 100 %, `Esc` abbrechen.
 
 ## Entwicklung
 

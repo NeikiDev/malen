@@ -1,9 +1,9 @@
 import { distance } from './camera'
 import { snapLine } from './shapes'
 import { ERASER_FACTOR, STROKE_WIDTHS } from './theme'
-import type { ColorId, EraserPath, Point, ShapeItem, Stroke, Tool } from './types'
+import type { ColorId, Point, ShapeItem, Stroke, Tool } from './types'
 
-export type EraserDraft = EraserPath & { kind: 'eraser' }
+export type EraserDraft = { kind: 'eraser'; points: Point[]; width: number }
 export type Draft = Stroke | ShapeItem | EraserDraft
 
 export function newDraft(tool: Tool, at: Point, color: ColorId, sizeIndex: number): Draft | null {

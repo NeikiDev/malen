@@ -1,4 +1,4 @@
-import { toWorld } from './camera'
+import { toWorld, viewportCenter } from './camera'
 import type { Camera, ImageItem, Point } from './types'
 
 const MAX_BITMAP_SIDE = 4096
@@ -27,10 +27,6 @@ export async function loadImage(file: File): Promise<ImageBitmap | null> {
   } catch {
     return null
   }
-}
-
-function viewportCenter(): Point {
-  return { x: window.innerWidth / 2, y: window.innerHeight / 2 }
 }
 
 export function placeImage(bitmap: ImageBitmap, camera: Camera, at: Point = viewportCenter()): ImageItem {
